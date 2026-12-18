@@ -1,0 +1,42 @@
+# Proposed HTTP contract
+
+Business prefix /api/v1. All paths below are relative except Better Auth. Public means anonymous access to a safe projection. C = CUSTOMER, M = active MANAGER, A = ADMIN. Every protected operation requires verified identity and current authorization. Scope lists, counts, lookups and writes in the database. Never use a supplied actor ID as permission.
+
+| Method and path | Access and constraints |
+| --- | --- |
+| GET/POST /api/auth/* (absolute) | Better Auth native contracts for password and Google sign-up/login, callback, session, logout, token and public JWKS. Session required for token. Disallow privileged profile fields on every auth path |
+| GET, PATCH /users/me | C/M self, personal fields only plus business fields for M |
+| GET /users | A, role and name/email search |
+| GET /users/:id | A, customer or manager details |
+| PATCH /users/:id/role | A, promote CUSTOMER to MANAGER or ADMIN only |
+| PATCH /users/:id/activity | A, manager only, invalidate access on deactivation |
+| GET /categories | Public |
+| POST /categories, PATCH or DELETE /categories/:id | A, enforce reference policy |
+| GET /packages, GET /packages/:id | Public available, visible, active-manager packages with menu and public business information |
+| GET /management/packages, GET /management/packages/:id | M own including unavailable, A all with manager and visibility filters |
+| POST /packages | M, derive manager and validate embedded menu |
+| PATCH, DELETE /packages/:id | M own or A moderation, preserve booking history, forbid ownership changes |
+| PATCH /packages/:id/visibility | A only |
+| POST /bookings | C, accept only packageId, eventName, eventType, eventDate, eventLocation, guestCount, contactNumber and optional specialInstructions |
+| GET /bookings, GET /bookings/:id | C own, M captured manager, A all. Filters by bookingStatus, paymentStatus, eventDate, awaitingPayment, A also managerId and customerName |
+| PATCH /bookings/:id/status | C own pending cancellation or M associated booking transitions below. Only target status and matching reason |
+| PATCH /bookings/:id/issue | A only, provisional until allowed report handling actions and audit requirements are approved. No arbitrary status or payment override |
+| POST /bookings/:id/payments | C own completed unsettled booking, reserve or reuse checkout. No amount input |
+| POST /payments/webhook | Provider only, provider-specific authentication and server verification. Browser return only reads status. Adapt callback routes to selected gateway |
+| GET /payments, GET /payments/:id | C own, M related booking, A all. Filter status and booking. Show method, amount, transaction ID, status and permitted party information |
+| POST /bookings/:id/reviews | C own completed service, text only, payment gate pending |
+| GET /reviews | Public safe testimonials only if approved for display |
+| GET /analytics/overview | C self, M own, A platform. Return applicable metrics and series in [requirements](REQUIREMENTS.md) |
+| POST /assistant/messages | Proposed C only, bounded message and event preferences, return verified package IDs and explanation or no match |
+
+## Query and response rules
+
+GET /packages accepts search, categoryId, minPrice, maxPrice, sort (priceAsc or priceDesc), page and limit. Apply filters before count and page, break price ties by _id. Proposed featured=true uses eligible popular packages. Paginate collection endpoints with positive page and limit (proposed defaults 1 and 12, maximum 100). Reject invalid IDs, dates, ranges, sort keys and unexpected body fields.
+
+Business success returns {success, message, data, meta?} with {page, limit, total, totalPages} for lists. Use 200 reads/updates, 201 creation, 204 empty deletion. Errors return {success:false, message, errors?} with safe field messages. Use 400 invalid input, 401 invalid identity, 403 forbidden role, 404 missing or inaccessible resource, 409 state or uniqueness conflict, 502 upstream failure and 500 unexpected failure. Native auth and gateway acknowledgements retain provider formats.
+
+## State and financial invariants
+
+- Create PENDING from an eligible package. Freeze unit price, guest count, product, ownership and menu on the server. Example from p. 11 gives 500 BDT × 100 = 50,000 BDT.
+- C can move PENDING → CANCELLED. M can move PENDING → REJECTED or PENDING → CONFIRMED → PREPARATION → IN_PROGRESS → COMPLETED, one edge per request. All other edges denied. Guard current state atomically and append history in the same write.
+- Payment PENDING is independent of booking progress. A failed attempt may be retried after reconciliation. Only authenticated provider evidence permits PAID or REFUNDED. See [settlement constraints](DATABASE_DESIGN.md). Never infer success from redirect, client payload or manager input.
