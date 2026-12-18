@@ -1,11 +1,9 @@
 import type { NextFunction, Request, Response } from 'express';
 import mongoose from 'mongoose';
-import { ZodError } from 'zod';
 import AppError from '../errors/AppError.js';
 
 function publicError(error: unknown): AppError {
   if (error instanceof AppError) return error;
-  if (error instanceof ZodError) return new AppError(400, 'Invalid request data');
   if (error instanceof mongoose.mongo.MongoServerError && error.code === 11000) {
     return new AppError(409, 'Record already exists');
   }

@@ -14,13 +14,19 @@ Each phase ends with evidence from checks, updated docs and meaningful commits i
 | 8 | Gemini assistant | Known catalog matches, no match, invented IDs, hidden packages, timeout and failure UI |
 | 9 | Release and submission | Recheck every [acceptance item](REQUIREMENTS.md), responsive flows, production refresh, OAuth and gateway callbacks, secret hygiene, READMEs, commit history and submission links |
 
+## Phase 2 backend foundation
+
+The [backend foundation](PROGRESS.md) includes Step 2.1. The router blocks booking reads and writes until identity, ownership and server-controlled input are verified.
+
+Verify that GET and POST /api/v1/bookings and GET /api/v1/bookings/:id return 403 before any database operation. GET / should still return 200. Leave the schema, frontend and authentication unchanged. Stop for review before committing or moving on.
+
 ## Dependency decisions
 
 No installs or lock changes in Phase 1. Local Node 24.18.0 clears the documented [Mongoose 9](https://mongoosejs.com/docs/migrating_to_9.html) and [Next.js](https://nextjs.org/docs/app/getting-started/installation) Node minimums. This is a runtime baseline only. Before each install check stable releases, engines, peer ranges and deprecations against official docs, record resolved versions, commit the independent npm lockfile and verify with clean install, type checks and builds. Align Node typings to the deployment runtime.
 
-- Server already declares Express 5 for HTTP, Mongoose 9 for domain data, cors for origin rules, dotenv for local configuration, TypeScript, tsx, nodemon and type declarations for development. Add Zod for env and request schemas. Prefer Node's test runner and native fetch for integration checks.
+- Server already declares Express 5 for HTTP, Mongoose 9 for domain data, cors for origin rules, dotenv for local configuration, TypeScript, tsx, nodemon and type declarations for development. Use plain TypeScript validation functions and existing Mongoose checks. Prefer Node's test runner and native fetch for integration checks.
 - Phase 3 needs better-auth for sessions, Google and bundled JWT plugin, [@better-auth/mongo-adapter and mongodb](https://better-auth.com/docs/adapters/mongo) for auth storage and jose for [JWKS verification](https://better-auth.com/docs/plugins/jwt). Verify adapter/driver versions and transaction-capable deployment before sharing a Mongo client.
-- Client already declares Next.js 16, React and React DOM 19, TypeScript, Tailwind CSS 4 with PostCSS and [shadcn/ui](https://ui.shadcn.com/docs/installation/next). Reuse the existing components and verify peer compatibility before extending them. Add better-auth client from better-auth, react-hook-form, @hookform/resolvers and zod for forms, motion for interactions, sonner for feedback and recharts for dashboards when used.
+- Client already declares Next.js 16, React and React DOM 19, TypeScript, Tailwind CSS 4 with PostCSS and [shadcn/ui](https://ui.shadcn.com/docs/installation/next). Reuse the existing components and verify peer compatibility before extending them. Add better-auth client from better-auth, react-hook-form with built-in validation for forms, motion for interactions, sonner for feedback and recharts for dashboards when used.
 - Phase 6 only, select one gateway. Use stripe for Stripe or documented SSLCommerz HTTPS endpoints via fetch. Phase 8 only, use @google/genai for Gemini after rechecking provider documentation.
 
 ## Future environment inventory

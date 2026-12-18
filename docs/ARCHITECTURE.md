@@ -1,13 +1,16 @@
-# Application boundaries
+# Proposed application boundaries
 
-Keep caterPro_Backend (logical caterpro-server) and caterPro_frontend (logical caterpro-client) independent. Both have their own Git histories, npm lockfiles, scripts, environment examples, READMEs and AGENTS.md files. Planning docs live in the backend.
+Keep caterPro_Backend (logical caterpro-server) and caterPro_frontend (logical caterpro-client) independent. Both have their own Git histories, npm lockfiles, scripts, READMEs and AGENTS.md files. Planning docs live in the backend.
 
 ## Server
 
 Retain current src/app.ts for middleware and src/server.ts for validated startup and DB connection. Keep existing src/{config,middlewares,routes,modules} rather than moving working files solely for nesting. Add errors, utils and interfaces when shared concerns emerge. Use feature-prefixed interface, model, validation, service, controller, route and constant files only when applicable.
 
+Each API feature lives in its own `src/modules/<feature>/` folder. The route maps methods and paths to controllers. The controller handles HTTP and delegates data access and business rules to the service. Register module routers in `src/routes/index.ts` without inline handlers. Follow the naming used by `health.route.ts`, `health.controller.ts` and `health.service.ts`.
+
 | Module | Responsibility |
 | --- | --- |
+| health | GET /api/v1/health checks MongoDB readiness with a two-second ping timeout and returns an uncached 200 or 503 |
 | auth | Better Auth handler, adapter, Google, JWT issuance and verification configuration |
 | user | Profile allowlists, business data, protected promotions, activity and account lookup through auth integration |
 | category | Admin taxonomy and reference checks |
@@ -21,7 +24,7 @@ Retain current src/app.ts for middleware and src/server.ts for validated startup
 
 Mount credentialed CORS for explicit origins and Better Auth trusted origins. Mount [Better Auth Express handler](https://better-auth.com/docs/integrations/express) at /api/auth before general JSON parsing. Preserve provider-specific callback body requirements. Keep the session cookie for refresh and logout. Obtain short-lived [JWTs](https://better-auth.com/docs/plugins/jwt) through the session, keep in memory and send as Bearer on protected business calls. Verify trusted JWKS, allowed algorithm, issuer, audience, expiry, subject and applicable time claims. Bind to a current session for revocation, reload role/activity and deny inactive managers even with a previously valid token. Test cookie scope across production hosts.
 
-Business requests pass authentication where needed, role check, strict Zod validation, async wrapper, thin controller and scoped service. Finish with global not-found and sanitized centralized errors. Avoid logging secrets or raw provider responses.
+Business requests pass authentication where needed, role check, explicit request validation in TypeScript, async wrapper, thin controller and scoped service. Finish with global not-found and sanitized centralized errors. Avoid logging secrets or raw provider responses.
 
 ## Client route map
 

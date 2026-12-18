@@ -1,7 +1,10 @@
-import { z } from 'zod';
+import type { Request } from 'express';
+import mongoose from 'mongoose';
 
-export const bookingLookup = z.object({
-  params: z.object({ id: z.string().regex(/^[a-f\d]{24}$/i) }),
-});
+export type BookingLookup = { params: { id: string } };
 
-export type BookingLookup = z.infer<typeof bookingLookup>;
+export function bookingLookup({ params }: Pick<Request, 'params'>): BookingLookup | null {
+  const { id } = params;
+  if (typeof id !== 'string' || !mongoose.isObjectIdOrHexString(id)) return null;
+  return { params: { id } };
+}

@@ -1,18 +1,16 @@
-import type { RequestHandler } from 'express';
-import type { ZodType } from 'zod';
+import type { Request, RequestHandler } from 'express';
 import AppError from '../errors/AppError.js';
 
-export default function validateRequest(schema: ZodType): RequestHandler {
-  return async (req, res, next) => {
-    const result = await schema.safeParseAsync({
-      body: req.body,
-      params: req.params,
-      query: req.query,
-    });
-    if (!result.success) return next(new AppError(400, 'Invalid request data'));
+type RequestInput = Pick<Request, 'params' | 'query'> & { body: unknown };
 
-    // Express 5 exposes query as a getter. Keep the parsed values together.
-    res.locals.validated = result.data;
+export default function validateRequest<T>(
+  parse: (input: RequestInput) => T | null,
+): RequestHandler {
+  return (req, res, next) => {
+    const data = parse({ body: req.body, params: req.params, query: req.query });
+    if (data === null) return next(new AppError(400, 'Invalid request data'));
+
+    res.locals.validated = data;
     next();
   };
 }

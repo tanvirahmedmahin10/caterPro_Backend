@@ -16,6 +16,6 @@ GET /api/v1/health checks MongoDB readiness (200 or 503). SIGINT and SIGTERM dra
 
 Run npm run type-check, npm test and npm run build. Tests use a temporary loopback port without opening a database connection. Run npm start only after building and configuring the database.
 
-Express handles routing, cors restricts browser origins, dotenv loads local settings, Zod validates configuration and requests, and Mongoose handles persistence. See [delivery plan](docs/DEVELOPMENT_PLAN.md) for tooling and [progress](docs/PROGRESS.md) for pending decisions.
+Express handles routing, cors restricts browser origins, dotenv loads local settings, plain TypeScript functions validate configuration and requests, and Mongoose handles persistence. See [delivery plan](docs/DEVELOPMENT_PLAN.md) for tooling and [progress](docs/PROGRESS.md) for pending decisions.
 
 All /api/v1/bookings operations are temporarily forbidden. Keep the guard until verified authorization, scoped reads and server-controlled writes have tests. The [API contract](docs/API_CONTRACT.md) describes the target behavior.

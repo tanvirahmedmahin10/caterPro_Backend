@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { after, test } from 'node:test';
 import express from 'express';
 import mongoose from 'mongoose';
-import { z } from 'zod';
+import { bookingLookup } from '../src/modules/booking/booking.validation.ts';
 import globalErrorHandler from '../src/middlewares/globalErrorHandler.ts';
 import validateRequest from '../src/middlewares/validateRequest.ts';
 import catchAsync from '../src/utils/catchAsync.ts';
@@ -21,9 +21,9 @@ const { default: app } = await import('../src/app.ts');
 
 const harness = express();
 harness.disable('x-powered-by');
-harness.get('/validate', validateRequest(z.object({
-  query: z.strictObject({ page: z.coerce.number().int().positive() }),
-})), (_req, res) => res.json(res.locals.validated));
+harness.get('/validate/:id', validateRequest(bookingLookup), (_req, res) => {
+  res.json(res.locals.validated);
+});
 harness.get('/failure', catchAsync(async () => {
   throw new Error('private details');
 }));
@@ -31,7 +31,6 @@ harness.get('/duplicate', catchAsync(async () => {
   throw new mongoose.mongo.MongoServerError({ code: 11000, message: 'private key' });
 }));
 const invalidInputs = {
-  zod: z.number().safeParse('secret').error,
   cast: new mongoose.Error.CastError('ObjectId', 'secret', '_id'),
   validation: new mongoose.Error.ValidationError(),
 };
@@ -52,13 +51,14 @@ test('startup validates configuration without printing values', () => {
   assert.equal(parseEnv({ DATABASE_URL: settings.DATABASE_URL }).DATABASE_NAME, 'caterPro');
   for (const override of [
     { PORT: '65536' }, { PORT: '1.2' }, { PORT: '0' }, { NODE_ENV: 'invalid' },
+    { DATABASE_URL: undefined }, { CLIENT_ORIGIN: 'ftp://example.org' },
     { DATABASE_URL: 'secret' }, { DATABASE_NAME: ' ' }, { CLIENT_ORIGIN: '*' },
     { CLIENT_ORIGIN: 'https://user:secret@example.org' },
     { CLIENT_ORIGIN: 'https://example.org/path' },
     { NODE_ENV: 'production', CLIENT_ORIGIN: undefined },
   ]) {
     assert.throws(() => parseEnv({ ...settings, ...override }), (error) =>
-      /environment settings|Set CLIENT_ORIGIN/.test(error.message) && !error.message.includes('secret'));
+      /environment settings/.test(error.message) && !error.message.includes('secret'));
   }
 });
 
@@ -80,7 +80,7 @@ test('readiness fails closed when disconnected and returns safe headers', async 
   assert.deepEqual(await response.json(), { success: false, message: 'Service unavailable' });
 });
 
-test('Zod and Mongoose input errors are sanitized', async () => {
+test('Mongoose input errors are sanitized', async () => {
   for (const kind of Object.keys(invalidInputs)) {
     const response = await request('/errors/' + kind);
     assert.equal(response.status, 400);
@@ -97,6 +97,17 @@ test('credentialed preflight accepts only the configured origin', async () => {
   const denied = await request('/', { headers: { Origin: 'https://untrusted.example' } });
   assert.equal(denied.status, 403);
   assert.equal(denied.headers.get('access-control-allow-origin'), null);
+});
+
+test('anonymous booking requests never reach the database service', async (t) => {
+  const { BookingService } = await import('../src/modules/booking/booking.service.ts');
+  const spies = Object.keys(BookingService).map(name =>
+    t.mock.method(BookingService, name, async () => assert.fail('Booking service reached')));
+  for (const [method, path] of [['GET', ''], ['GET', '/123456789abcdef012345678'], ['POST', '']]) {
+    const response = await request('/api/v1/bookings' + path, { method });
+    assert.equal(response.status, 403);
+  }
+  for (const spy of spies) assert.equal(spy.mock.callCount(), 0);
 });
 
 test('booking reads and writes are blocked even with forged authority', async () => {
@@ -121,10 +132,15 @@ test('bad JSON and oversized bodies fail safely', async () => {
   }
 });
 
-test('middleware keeps parsed data and rejects unknown fields', async () => {
-  assert.deepEqual(await (await request('/validate?page=3')).json(), { query: { page: 3 } });
-  assert.equal((await request('/validate?page=0')).status, 400);
-  assert.equal((await request('/validate?page=1&extra=2')).status, 400);
+test('booking validation keeps only a valid ObjectId and rejects malformed IDs', async () => {
+  const id = '123456789abcdef012345678';
+  const valid = await request('/validate/' + id + '?role=ADMIN');
+  assert.deepEqual(await valid.json(), { params: { id } });
+  for (const value of ['secret', 'z'.repeat(24), '1'.repeat(12)]) {
+    const response = await request('/validate/' + value);
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { success: false, message: 'Invalid request data' });
+  }
 });
 
 test('async failures and unique conflicts never leak exception messages', async () => {
