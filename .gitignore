@@ -1,0 +1,17 @@
+# Dependencies and TypeScript output
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Local environment files
+.env
+.env.*
+!.env.example
+
+# Logs and test coverage
+*.log
+coverage/
+
+# OS metadata
+.DS_Store
+Thumbs.db
