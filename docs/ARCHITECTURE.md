@@ -1,6 +1,6 @@
 # Application boundaries
 
-Keep the existing caterPro_Backend (logical caterpro-server) and empty sibling caterPro_frontend (logical caterpro-client) independent. No renames or workspace framework. Each owns its Git history, npm lockfile, env example, dev/build/start/check scripts, README and AGENTS.md once initialized. Planning docs live in the backend.
+Keep the existing caterPro_Backend (logical caterpro-server) and sibling caterPro_frontend (logical caterpro-client) independent. No renames or workspace framework. Both have independent Git histories, npm lockfiles, scripts and AGENTS.md files. Phase 2 should add missing environment examples and the backend README, and adapt the client README. Planning docs live in the backend.
 
 ## Server
 
@@ -25,7 +25,7 @@ Business requests pass authentication where needed, role check, strict Zod valid
 
 ## Client route map
 
-Under src/app use route groups for layouts only. Bracketed segments are dynamic. Each dashboard base includes overview and role navigation.
+Under the existing root-level app/ directory use route groups for layouts only. Bracketed segments are dynamic. Each dashboard base includes overview and role navigation.
 
 | Base | Pages or child segments |
 | --- | --- |
