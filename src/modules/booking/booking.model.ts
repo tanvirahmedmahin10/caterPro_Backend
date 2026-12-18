@@ -1,5 +1,5 @@
-import mongoose, { Schema, model } from "mongoose";
-import { IBooking } from "./booking.interface.js";
+import mongoose, { Schema } from "mongoose";
+import type { IBooking } from "./booking.interface.js";
 
 const bookingSchema = new Schema<IBooking>(
     {

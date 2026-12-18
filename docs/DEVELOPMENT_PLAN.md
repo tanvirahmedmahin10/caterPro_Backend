@@ -29,7 +29,7 @@ Names are proposals, no values or credentials in Git. Validate at startup for en
 
 | Location | Names and purpose |
 | --- | --- |
-| Server base | NODE_ENV, PORT, DATABASE_URL (include agreed DB name), CLIENT_ORIGIN for explicit CORS and trusted browser origin |
+| Server base | NODE_ENV, PORT, DATABASE_URL, DATABASE_NAME (defaults to caterPro and overrides URI database), CLIENT_ORIGIN for explicit CORS and trusted browser origin |
 | Server auth | BETTER_AUTH_SECRET, BETTER_AUTH_URL for server origin and issuer, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET for OAuth. Derive JWKS URL and expected issuer/audience from trusted configuration |
 | Client public | NEXT_PUBLIC_API_URL for server origin, derive /api/v1 and /api/auth separately. No provider secrets |
 | Server payment | PAYMENT_CURRENCY plus either STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET for hosted checkout, or SSLCOMMERZ_STORE_ID, SSLCOMMERZ_STORE_PASSWORD and SSLCOMMERZ_MODE. Derive callbacks and return URLs from trusted origins |

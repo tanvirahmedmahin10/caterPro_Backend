@@ -10,4 +10,4 @@ Keep src/app.ts and server.ts separate. Use src/modules/<feature>/<feature>.<res
 
 Better Auth owns users and sessions. Verify JWT signature and claims plus current session, activity, role and ownership on protected business routes. Use canonical auth IDs and ObjectIds for domain links. Guard transitions atomically. Verify payment callbacks idempotently. Use scoped MongoDB aggregation for dashboards.
 
-Run npm run type-check and npm run build after code changes. The initial test script is a placeholder. Add and run isolated tests for validation, authorization, ownership, workflow races, snapshot integrity, callback replay and aggregation totals as features land. Never use production data for tests. Report unrun checks. Target at least 12 meaningful server commits.
+Run npm run type-check, npm test and npm run build after code changes. Keep the temporary booking guard until authorization and safe booking workflows are covered. Add isolated tests for ownership, workflow races, snapshot integrity, callback replay and aggregation totals as features land. Never use production data for tests. Report unrun checks. Target at least 12 meaningful server commits.

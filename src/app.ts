@@ -1,22 +1,30 @@
-import express, { NextFunction, Request, Response } from 'express';
+import express from 'express';
 import cors from 'cors';
-import { bookingController } from './modules/booking/booking.controller.js';
+import env from './config/env.js';
 import router from './routes/index.js';
 import globalErrorHandler from './middlewares/globalErrorHandler.js';
-
+import AppError from './errors/AppError.js';
+import sendResponse from './utils/sendResponse.js';
 
 const app = express();
-app.use(cors());
+app.disable('x-powered-by');
+app.use(cors({
+  credentials: true,
+  origin(origin, callback) {
+    if (origin && origin !== env.CLIENT_ORIGIN) {
+      return callback(new AppError(403, 'Origin not allowed'));
+    }
+    callback(null, Boolean(origin));
+  },
+}));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-app.use("/api/v1",router)
-app.get('/', (req, res) => {
-  res.status(200).json({
-    success: true,
-    message: 'Express TypeScript API is running',
-  });
+app.use('/api/v1', router);
+app.get('/', (_req, res) => {
+  sendResponse(res, 200, 'Express TypeScript API is running');
 });
-app.use(globalErrorHandler)
+app.use((_req, _res, next) => next(new AppError(404, 'Route not found')));
+app.use(globalErrorHandler);
 
 export default app;

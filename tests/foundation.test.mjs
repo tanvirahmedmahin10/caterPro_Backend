@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { after, test } from 'node:test';
+import express from 'express';
+import mongoose from 'mongoose';
+import { z } from 'zod';
+import globalErrorHandler from '../src/middlewares/globalErrorHandler.ts';
+import validateRequest from '../src/middlewares/validateRequest.ts';
+import catchAsync from '../src/utils/catchAsync.ts';
+
+const settings = {
+  NODE_ENV: 'test',
+  PORT: '5000',
+  DATABASE_URL: 'mongodb://127.0.0.1:27017/test',
+  DATABASE_NAME: 'test',
+  CLIENT_ORIGIN: 'http://localhost:3000',
+};
+Object.assign(process.env, settings);
+const { parseEnv } = await import('../src/config/env.ts');
+const { default: app } = await import('../src/app.ts');
+
+const harness = express();
+harness.get('/validate', validateRequest(z.object({
+  query: z.strictObject({ page: z.coerce.number().int().positive() }),
+})), (_req, res) => res.json(res.locals.validated));
+harness.get('/failure', catchAsync(async () => {
+  throw new Error('private details');
+}));
+harness.get('/duplicate', catchAsync(async () => {
+  throw new mongoose.mongo.MongoServerError({ code: 11000, message: 'private key' });
+}));
+harness.use(globalErrorHandler);
+harness.use(app);
+
+const server = harness.listen(0, '127.0.0.1');
+await once(server, 'listening');
+after(() => server.close());
+const request = (path, options) =>
+  fetch(`http://127.0.0.1:${server.address().port}${path}`, options);
+
+test('startup validates configuration without printing values', () => {
+  assert.equal(parseEnv(settings).PORT, 5000);
+  assert.equal(parseEnv({ DATABASE_URL: settings.DATABASE_URL }).DATABASE_NAME, 'caterPro');
+  for (const override of [
+    { PORT: '65536' }, { PORT: '1.2' }, { PORT: '0' }, { NODE_ENV: 'invalid' },
+    { DATABASE_URL: 'secret' }, { DATABASE_NAME: ' ' }, { CLIENT_ORIGIN: '*' },
+    { CLIENT_ORIGIN: 'https://user:secret@example.org' },
+    { CLIENT_ORIGIN: 'https://example.org/path' },
+    { NODE_ENV: 'production', CLIENT_ORIGIN: undefined },
+  ]) {
+    assert.throws(() => parseEnv({ ...settings, ...override }), (error) =>
+      /environment settings|Set CLIENT_ORIGIN/.test(error.message) && !error.message.includes('secret'));
+  }
+});
+
+test('root and unknown routes use stable JSON envelopes', async () => {
+  assert.deepEqual(await (await request('/')).json(), {
+    success: true, message: 'Express TypeScript API is running',
+  });
+  const response = await request('/api/v1/unknown');
+  assert.equal(response.status, 404);
+  assert.deepEqual(await response.json(), { success: false, message: 'Route not found' });
+});
+
+test('credentialed preflight accepts only the configured origin', async () => {
+  const headers = { Origin: settings.CLIENT_ORIGIN, 'Access-Control-Request-Method': 'POST' };
+  const accepted = await request('/api/v1/bookings', { method: 'OPTIONS', headers });
+  assert.equal(accepted.status, 204);
+  assert.equal(accepted.headers.get('access-control-allow-origin'), settings.CLIENT_ORIGIN);
+  assert.equal(accepted.headers.get('access-control-allow-credentials'), 'true');
+  const denied = await request('/', { headers: { Origin: 'https://untrusted.example' } });
+  assert.equal(denied.status, 403);
+  assert.equal(denied.headers.get('access-control-allow-origin'), null);
+});
+
+test('booking reads and writes are blocked even with forged authority', async () => {
+  for (const [method, path] of [['GET', ''], ['GET', '/123456789abcdef012345678'], ['POST', '']]) {
+    const response = await request('/api/v1/bookings' + path, {
+      method, headers: { Authorization: 'Bearer forged', 'Content-Type': 'application/json' },
+      body: method === 'POST' ? '{"role":"ADMIN","totalAmount":0}' : undefined,
+    });
+    assert.equal(response.status, 403);
+    assert.equal((await response.json()).success, false);
+  }
+  assert.equal(mongoose.connection.readyState, 0);
+});
+
+test('bad JSON and oversized bodies fail safely', async () => {
+  for (const [body, status] of [['{"secret":', 400], [JSON.stringify('secret'.repeat(20000)), 413]]) {
+    const response = await request('/api/v1/bookings', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
+    });
+    assert.equal(response.status, status);
+    assert.doesNotMatch(await response.text(), /secret/);
+  }
+});
+
+test('middleware keeps parsed data and rejects unknown fields', async () => {
+  assert.deepEqual(await (await request('/validate?page=3')).json(), { query: { page: 3 } });
+  assert.equal((await request('/validate?page=0')).status, 400);
+  assert.equal((await request('/validate?page=1&extra=2')).status, 400);
+});
+
+test('async failures and unique conflicts never leak exception messages', async () => {
+  for (const [path, status] of [['/failure', 500], ['/duplicate', 409]]) {
+    const response = await request(path);
+    assert.equal(response.status, status);
+    assert.doesNotMatch(await response.text(), /private/);
+  }
+});

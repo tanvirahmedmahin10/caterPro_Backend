@@ -1,12 +1,19 @@
-# Phase 1 review
+# Phase 2 foundation
 
-Planning only. No initialization, dependency changes, runtime edits, database access or deployment. Phase 2 awaits explicit approval.
+Phase 2 covers the existing Express and Next.js foundations. Phase 3 awaits approval. No database migration or deployment.
 
 ## Baseline and blockers
 
 The shared folder contains two independent Git repositories. The backend has strict Node16 ESM TypeScript, Express and MongoDB startup and three booking routes. The client already has a Next.js starter page, root-level app/, components/, hooks/ and lib/, strict TypeScript, Tailwind and shadcn/ui. Preserve both projects and their lockfiles. Do not run project generators. No separate field document or exact (1) PDF was found. See [requirements](REQUIREMENTS.md), [field audit](DATABASE_DESIGN.md), [architecture](ARCHITECTURE.md), [contract](API_CONTRACT.md) and [delivery plan](DEVELOPMENT_PLAN.md).
 
-Do not expose current booking routes publicly. GET collection and detail lack identity and ownership checks. POST passes the body into persistence including prices, roles' IDs, snapshots and statuses. Duplicate pre-check is race-prone. Errors mention Branch, expose raw messages, misspell success and always return 500. CORS is unrestricted, environment casts lack validation, DB name is hardcoded, and no global 404 or working test script exists. Source inspection only.
+## Review findings and changes
+
+- Server startup checks settings with Zod, preserves the database name and handles connection and listen failures without logging credentials. Express restricts origins, handles unknown routes and returns sanitized errors. Request validation stores parsed values in res.locals.validated.
+- Booking operations return 403 before reaching controllers. The lookup validates MongoDB IDs behind that guard. Controllers use shared async and response helpers. Removed the race-prone duplicate lookup and incorrect Branch errors. Verify the existing unique bookingId index in the target database before enabling writes.
+- Keep the guard through Phase 3. Phase 5 must scope list and detail queries by actor, paginate, replace direct body persistence with an allowlisted request and build ownership, price, snapshot, history and statuses on the server. Validate dates, availability and minimums. Test cross-account denial and concurrent transitions before opening routes.
+- The Booking interface describes a stored record. Its schema allows empty menus and zero amounts. Repeated status literals can drift between interface, schema and history. Review constraints and existing data before any schema change. See the field audit for details.
+- Client review covered the App Router starter, layout, fonts, theme tokens, keyboard handling, button variants, class utility, aliases and build tooling. No UI change was needed. API calls, authentication and role pages are future work.
+- Verification covers both builds and type checks, frontend lint and production HTTP smoke checks, backend HTTP tests and production dependency audits. No live MongoDB, OAuth or external service tests. No backend lint script or client unit test suite yet.
 
 ## Conflicts and approval register
 
@@ -23,4 +30,4 @@ Do not expose current booking routes publicly. GET collection and detail lack id
 | Notifications and issues | Use dashboard history plus refresh and toasts, no inbox. Define who reports fraud, permitted admin interventions and audit trail before adding issue fields or actions |
 | Access and deployment | Confirm customer-only assistant vs public discovery, frontend/backend hostnames for cookies and OAuth, MongoDB transaction support and inactive manager package visibility. Propose hiding such packages and retaining historical reads for customers |
 
-Next milestone is Phase 2 foundation only after approval. Resolve remaining domain choices before their affected phases.
+Next milestone is Phase 3 after approval. Resolve manager onboarding, first-admin setup and deployment origins before integrating auth.

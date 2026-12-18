@@ -1,6 +1,6 @@
 # Application boundaries
 
-Keep the existing caterPro_Backend (logical caterpro-server) and sibling caterPro_frontend (logical caterpro-client) independent. No renames or workspace framework. Both have independent Git histories, npm lockfiles, scripts and AGENTS.md files. Phase 2 should add missing environment examples and the backend README, and adapt the client README. Planning docs live in the backend.
+Keep caterPro_Backend (logical caterpro-server) and caterPro_frontend (logical caterpro-client) independent. Both have their own Git histories, npm lockfiles, scripts, environment examples, READMEs and AGENTS.md files. Planning docs live in the backend.
 
 ## Server
 

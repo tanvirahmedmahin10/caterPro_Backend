@@ -1,53 +1,22 @@
-import { NextFunction, Request, Response } from "express";
-import { BookingService } from "./booking.service.js";
+import catchAsync from '../../utils/catchAsync.js';
+import sendResponse from '../../utils/sendResponse.js';
+import { BookingService } from './booking.service.js';
+import type { BookingLookup } from './booking.validation.js';
 
-const getAllBookings=async(req:Request, res:Response,next:NextFunction) => {
-  const result=await BookingService.getAllBookings()
+const getAllBookings = catchAsync(async (_req, res) => {
+  const result = await BookingService.getAllBookings();
+  sendResponse(res, 200, 'Bookings retrieved', result);
+});
 
-  try{
-res.status(200).json({
-    success: true,
-    data: result,
-  });
-  }
-  catch(error){
-  next(error)
-  }
-  }
+const createBooking = catchAsync(async (req, res) => {
+  const result = await BookingService.createBookings(req.body);
+  sendResponse(res, 200, 'Booking created', result);
+});
 
-  const createBooking=async(req:Request, res:Response,next:NextFunction) => {
+const getBookingById = catchAsync<BookingLookup>(async (_req, res) => {
+  const { id } = res.locals.validated.params;
+  const result = await BookingService.getBookingById(id);
+  sendResponse(res, 200, 'Booking retrieved', result);
+});
 
-  try{
-
-    const result=await BookingService.createBookings(req.body)
-
-res.status(200).json({
-    success: true,
-    data: result,
-  });
-  }
-  catch(error){
-  next(error)
-  }
-  }
-  const getBookingById=async(req:Request, res:Response,next:NextFunction) => {
-  
-
-  try{
-    const {id}=req.params as {id:string}
-    const result=await BookingService.getBookingById(id)
-res.status(200).json({
-    success: true,
-    data: result,
-  });
-  }
-  catch(error){
-  next(error)
-  }
-  }
-  export const bookingController={
-    getAllBookings,
-    createBooking,
-    getBookingById
-  }
-
+export const bookingController = { getAllBookings, createBooking, getBookingById };

@@ -1,30 +1,18 @@
-import { IBooking } from "./booking.interface.js"
-import { Booking } from "./booking.model.js"
+import AppError from '../../errors/AppError.js';
+import type { IBooking } from './booking.interface.js';
+import { Booking } from './booking.model.js';
 
-const getAllBookings=async()=>{
-     const booking=await Booking.find()
-return booking
-}
-const createBookings=async(payload:IBooking)=>{
-    const existingBranch=await Booking.findOne({
-        bookingId:payload.bookingId
-    })
-    if(existingBranch){
-        throw new Error(`Branch with code ${payload.bookingId} already exists`)
-    }
-const booking=await Booking.create(payload)
-return booking
-}
+const getAllBookings = async () => Booking.find();
 
-const getBookingById=async(id:string)=>{
-    const booking =await Booking.findById(id)
-    if(!booking){
-        throw new Error(`Branch with id ${id} not found`)
-    }
-    return booking
-}
-export const BookingService={
-    getAllBookings,
-    createBookings,
-    getBookingById
-}
+const createBookings = async (payload: IBooking) => {
+  // The unique index handles concurrent inserts. Map duplicate keys centrally.
+  return Booking.create(payload);
+};
+
+const getBookingById = async (id: string) => {
+  const booking = await Booking.findById(id);
+  if (!booking) throw new AppError(404, 'Booking not found');
+  return booking;
+};
+
+export const BookingService = { getAllBookings, createBookings, getBookingById };
