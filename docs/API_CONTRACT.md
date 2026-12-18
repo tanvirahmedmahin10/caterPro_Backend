@@ -1,6 +1,6 @@
 # Proposed HTTP contract
 
-Phase 2 exposes GET / for API status. The existing booking list, detail and create handlers are temporarily guarded with 403 until authorization and safe data handling are implemented. The table describes future access.
+Phase 2 exposes GET / for API status and GET /api/v1/health for public readiness. Health returns 200 with data.status equal to ok after a MongoDB ping, or 503 with a generic message when unavailable. Responses are uncached. Booking list, detail and creation remain guarded with 403. The table describes future access.
 
 Business prefix /api/v1. All paths below are relative except Better Auth. Public means anonymous access to a safe projection. C = CUSTOMER, M = active MANAGER, A = ADMIN. Every protected operation requires verified identity and current authorization. Scope lists, counts, lookups and writes in the database. Never use a supplied actor ID as permission.
 

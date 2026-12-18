@@ -7,8 +7,10 @@ Express and TypeScript service for catering discovery, bookings and payments. Ph
 Use Node.js 24 and npm. Run npm ci in this directory. For a new setup copy .env.example to .env and configure a development MongoDB instance. Keep existing credentials private. Run npm run dev. The server connects to MongoDB before listening. GET / returns the API status.
 
 - DATABASE_URL supplies the connection URI. DATABASE_NAME selects the application database and overrides the URI database, preserving the existing caterPro default.
-- PORT defaults to 5000. CLIENT_ORIGIN defaults to http://localhost:3000 in development and test. Set the exact frontend origin in production. Use HTTPS for deployment.
+- The example uses PORT=8000. Omitting PORT falls back to 5000. CLIENT_ORIGIN defaults to http://localhost:3000 in development and test. Set the exact HTTPS frontend origin for production.
 - NODE_ENV accepts development, test and production.
+
+GET /api/v1/health checks MongoDB readiness (200 or 503). SIGINT and SIGTERM drain HTTP requests and disconnect MongoDB with a ten-second shutdown limit.
 
 ## Checks
 

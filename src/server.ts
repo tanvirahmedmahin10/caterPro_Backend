@@ -1,20 +1,50 @@
+import type { Server } from 'node:http';
+import mongoose from 'mongoose';
 import app from './app.js';
 import env from './config/env.js';
 import connectDB from './config/db.js';
 
+let server: Server | undefined;
+let stopping = false;
+
+async function shutdown() {
+  if (stopping) return;
+  stopping = true;
+
+  // Bound the drain time if a request or database operation hangs.
+  setTimeout(() => process.exit(1), 10000).unref();
+  if (server?.listening) {
+    await new Promise<void>((resolve) => server?.close(() => resolve()));
+  }
+  try {
+    await mongoose.disconnect();
+    console.log('Server stopped');
+  } catch {
+    console.error('Database shutdown failed');
+    process.exitCode = 1;
+  }
+}
+
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
+
 const startServer = async (): Promise<void> => {
   try {
     await connectDB();
-    app.listen(env.PORT, (error) => {
+    if (stopping) return;
+    server = app.listen(env.PORT, (error) => {
       if (error) {
         console.error('Could not listen on the configured port');
-        process.exit(1);
+        process.exitCode = 1;
+        void shutdown();
+        return;
       }
       console.log(`Server running on port ${env.PORT}`);
     });
   } catch {
     console.error('Application startup failed. Check MongoDB connectivity and settings.');
-    process.exit(1);
+    process.exitCode = 1;
+    await shutdown();
   }
 };
 

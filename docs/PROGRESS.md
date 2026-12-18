@@ -12,8 +12,15 @@ The shared folder contains two independent Git repositories. The backend has str
 - Booking operations return 403 before reaching controllers. The lookup validates MongoDB IDs behind that guard. Controllers use shared async and response helpers. Removed the race-prone duplicate lookup and incorrect Branch errors. Verify the existing unique bookingId index in the target database before enabling writes.
 - Keep the guard through Phase 3. Phase 5 must scope list and detail queries by actor, paginate, replace direct body persistence with an allowlisted request and build ownership, price, snapshot, history and statuses on the server. Validate dates, availability and minimums. Test cross-account denial and concurrent transitions before opening routes.
 - The Booking interface describes a stored record. Its schema allows empty menus and zero amounts. Repeated status literals can drift between interface, schema and history. Review constraints and existing data before any schema change. See the field audit for details.
-- Client review covered the App Router starter, layout, fonts, theme tokens, keyboard handling, button variants, class utility, aliases and build tooling. No UI change was needed. API calls, authentication and role pages are future work.
-- Verification covers both builds and type checks, frontend lint and production HTTP smoke checks, backend HTTP tests and production dependency audits. No live MongoDB, OAuth or external service tests. No backend lint script or client unit test suite yet.
+- Client review covered the App Router starter, layout, fonts, theme tokens, keyboard handling, button variants, class utility, aliases and tooling. Preserved the UI. Added a typed Fetch helper, health check and error handling in lib/api.ts.
+- Added security headers, direct Zod error handling, GET /api/v1/health with a bounded MongoDB ping and SIGINT/SIGTERM shutdown. The server drains HTTP before disconnecting Mongoose.
+
+## Phase 2 verification
+
+- Backend type check, production build and 9 isolated tests passed. Coverage includes disconnected health, validation, invalid JSON, CORS, unknown routes, booking restrictions, duplicate keys and sanitized failures. No backend lint script.
+- The existing listener on port 8000 blocked startup there. Left it untouched. Ran the compiled server on temporary port 41893 with automatic collection and index creation disabled. Confirmed MongoDB ping, health, allowed and denied origins, HTTP headers, 403 and 404 via the client helper. Triggered the SIGTERM handler in process and checked database disconnection and network failure handling.
+- Client type check, ESLint, 3 Fetch tests and production build passed. Next.js development mode served the starter page on temporary port 41894. The Windows test harness required manual process cleanup after closing its listener. Integration used the client module from Node, without a browser page.
+- Before local startup check port availability and align PORT and NEXT_PUBLIC_API_URL. Both examples use 8000. Verify the separate field analysis when supplied. No OAuth or business workflows tested.
 
 ## Conflicts and approval register
 

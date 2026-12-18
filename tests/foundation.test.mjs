@@ -20,6 +20,7 @@ const { parseEnv } = await import('../src/config/env.ts');
 const { default: app } = await import('../src/app.ts');
 
 const harness = express();
+harness.disable('x-powered-by');
 harness.get('/validate', validateRequest(z.object({
   query: z.strictObject({ page: z.coerce.number().int().positive() }),
 })), (_req, res) => res.json(res.locals.validated));
@@ -29,6 +30,14 @@ harness.get('/failure', catchAsync(async () => {
 harness.get('/duplicate', catchAsync(async () => {
   throw new mongoose.mongo.MongoServerError({ code: 11000, message: 'private key' });
 }));
+const invalidInputs = {
+  zod: z.number().safeParse('secret').error,
+  cast: new mongoose.Error.CastError('ObjectId', 'secret', '_id'),
+  validation: new mongoose.Error.ValidationError(),
+};
+for (const [kind, error] of Object.entries(invalidInputs)) {
+  harness.get('/errors/' + kind, (_req, _res, next) => next(error));
+}
 harness.use(globalErrorHandler);
 harness.use(app);
 
@@ -60,6 +69,23 @@ test('root and unknown routes use stable JSON envelopes', async () => {
   const response = await request('/api/v1/unknown');
   assert.equal(response.status, 404);
   assert.deepEqual(await response.json(), { success: false, message: 'Route not found' });
+});
+
+test('readiness fails closed when disconnected and returns safe headers', async () => {
+  const response = await request('/api/v1/health');
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(response.headers.get('x-powered-by'), null);
+  assert.deepEqual(await response.json(), { success: false, message: 'Service unavailable' });
+});
+
+test('Zod and Mongoose input errors are sanitized', async () => {
+  for (const kind of Object.keys(invalidInputs)) {
+    const response = await request('/errors/' + kind);
+    assert.equal(response.status, 400);
+    assert.doesNotMatch(await response.text(), /secret|stack|ObjectId/);
+  }
 });
 
 test('credentialed preflight accepts only the configured origin', async () => {

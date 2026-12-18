@@ -8,6 +8,14 @@ import sendResponse from './utils/sendResponse.js';
 
 const app = express();
 app.disable('x-powered-by');
+app.use((_req, res, next) => {
+  res.set({
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
+    'Referrer-Policy': 'no-referrer',
+  });
+  next();
+});
 app.use(cors({
   credentials: true,
   origin(origin, callback) {
