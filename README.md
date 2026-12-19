@@ -18,6 +18,8 @@ Set BETTER_AUTH_URL to the backend origin and CLIENT_ORIGIN to the frontend orig
 
 Run both dev servers and open /register on the frontend. Register with a development email, refresh the homepage to confirm the session, log out and sign in again at /login. Better Auth uses the Mongoose connection and initializes auth indexes in MongoDB. Public signups always receive the CUSTOMER role. Email ownership verification and Google sign-in are pending.
 
+Customer signup requires a phone number and accepts an optional JPEG or PNG profile photo up to 5 MB. Set `IMGBB_API_KEY` in the private backend `.env` and restart the backend to enable uploads. The frontend creates the account first, then uploads the selected photo with the new session. MongoDB stores the phone number and the ImgBB URL on the user. If the upload fails, the customer can retry with their existing session or continue without a photo.
+
 ## Checks
 
 Run npm run type-check, npm test and npm run build. Tests use a temporary loopback port without opening a database connection. Run npm start only after building and configuring the database.

@@ -26,7 +26,7 @@ export default function createApp(authHandler?: RequestHandler) {
       callback(null, Boolean(origin));
     },
   }));
-  if (authHandler) app.all('/api/auth/*splat', authHandler);
+  if (authHandler) app.use(authHandler);
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
 

@@ -49,6 +49,7 @@ export function parseEnv(values: NodeJS.ProcessEnv) {
   return {
     PORT: Number(port), NODE_ENV, DATABASE_URL, DATABASE_NAME, CLIENT_ORIGIN: url.origin,
     BETTER_AUTH_URL: authURL.origin, BETTER_AUTH_SECRET,
+    IMGBB_API_KEY: values.IMGBB_API_KEY?.trim(),
   };
 }
 
