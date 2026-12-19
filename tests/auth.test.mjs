@@ -219,6 +219,61 @@ test('public signup, role guards, and admin role changes enforce authorization',
   assert.equal((await access('customer', applicantAuth)).status, 204);
   assert.equal((await updateRole(applicant.email, 'ADMIN')).status, 200);
 
+  await t.test('category validation and admin guards apply before persistence', async (categoryTest) => {
+    const { categoryService } = await import('../src/modules/category/category.service.ts');
+    const id = '507f1f77bcf86cd799439011';
+    const input = { name: 'Wedding Catering', description: 'Menus for wedding receptions.', image: 'https://example.com/wedding.jpg' };
+    const row = { _id: id, ...input, isActive: true };
+    const create = categoryTest.mock.method(categoryService, 'create', async (data) => ({ ...row, ...data }));
+    const list = categoryTest.mock.method(categoryService, 'list', async ({ page, limit }) => ({ categories: [row], total: 1, page, limit }));
+    const lookup = categoryTest.mock.method(categoryService, 'lookup', async () => row);
+    const update = categoryTest.mock.method(categoryService, 'update', async (_id, changes) => ({ ...row, ...changes }));
+    const remove = categoryTest.mock.method(categoryService, 'remove', async () => undefined);
+    const adminHeaders = { cookie, authorization };
+    const call = (method, path = '', body, headers = {}) => fetch(`${baseURL}/api/v1/categories${path}`, {
+      method,
+      headers: { origin, ...(body && { 'content-type': 'application/json' }), ...headers },
+      ...(body && { body: JSON.stringify(body) }),
+    });
+
+    assert.equal((await call('GET')).status, 200);
+    assert.deepEqual(list.mock.calls[0].arguments, [{ page: 1, limit: 12, includeInactive: false }]);
+    assert.equal((await call('GET', '/not-an-id')).status, 400);
+    assert.equal((await call('GET', '?limit=101')).status, 400);
+    assert.equal((await call('GET', '?includeInactive=yes')).status, 400);
+    assert.equal((await call('GET', '?includeInactive=true')).status, 401);
+    assert.equal((await call('GET', `/${id}`, undefined, adminHeaders)).status, 200);
+    assert.deepEqual(lookup.mock.calls[0].arguments, [{ id, includeInactive: false }]);
+    assert.equal((await call('GET', '?includeInactive=true&page=2&limit=5', undefined, adminHeaders)).status, 200);
+    assert.deepEqual(list.mock.calls[1].arguments, [{ page: 2, limit: 5, includeInactive: true }]);
+    assert.equal((await call('GET', `/${id}?includeInactive=true`, undefined, adminHeaders)).status, 200);
+    assert.deepEqual(lookup.mock.calls[1].arguments, [{ id, includeInactive: true }]);
+
+    assert.equal((await updateRole(applicant.email, 'CUSTOMER')).status, 200);
+    for (const [method, path, body] of [['POST', '', input], ['PATCH', `/${id}`, input], ['DELETE', `/${id}`]]) {
+      assert.equal((await call(method, path, body)).status, 401);
+      assert.equal((await call(method, path, body, applicantAuth)).status, 403);
+    }
+    assert.equal((await call('GET', '?includeInactive=true', undefined, applicantAuth)).status, 403);
+    assert.equal((await call('POST', '', { ...input, image: 'javascript:alert(1)' }, adminHeaders)).status, 400);
+    assert.equal((await call('POST', '', { ...input, image: 'http:example.com' }, adminHeaders)).status, 400);
+    assert.equal((await call('POST', '', { ...input, name: ' ' }, adminHeaders)).status, 400);
+    assert.equal((await call('PATCH', `/${id}`, { _id: id }, adminHeaders)).status, 400);
+    assert.equal((await call('PATCH', `/${id}`, {}, adminHeaders)).status, 400);
+    assert.equal((await call('PATCH', `/${id}`, { isActive: 'false' }, adminHeaders)).status, 400);
+    assert.equal(create.mock.callCount(), 0);
+    assert.equal(update.mock.callCount(), 0);
+    assert.equal(remove.mock.callCount(), 0);
+
+    assert.equal((await call('POST', '', { ...input, name: ` ${input.name} ` }, adminHeaders)).status, 201);
+    assert.deepEqual(create.mock.calls[0].arguments, [input]);
+    assert.equal((await call('PATCH', `/${id}`, { isActive: false }, adminHeaders)).status, 200);
+    assert.deepEqual(update.mock.calls[0].arguments, [id, { isActive: false }]);
+    assert.equal((await call('DELETE', `/${id}`, undefined, adminHeaders)).status, 200);
+    assert.deepEqual(remove.mock.calls[0].arguments, [id]);
+    assert.equal((await updateRole(applicant.email, 'ADMIN')).status, 200);
+  });
+
   const concurrent = await Promise.all([
     updateRole(applicant.email, 'MANAGER'),
     updateRole(credentials.email, 'MANAGER', applicantAuth),

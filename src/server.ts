@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import { mongodbAdapter } from 'better-auth/adapters/mongodb';
 import createApp from './app.js';
 import { createAuth } from './modules/auth/auth.config.js';
+import { Category } from './modules/category/category.model.js';
 import env from './config/env.js';
 import connectDB from './config/db.js';
 
@@ -37,6 +38,7 @@ const startServer = async (): Promise<void> => {
     const db = mongoose.connection.db;
     if (!db) throw new Error('MongoDB database unavailable');
     const topology = await db.command({ hello: 1 });
+    await Category.init();
     if (stopping) return;
     const client = topology.setName || topology.msg === 'isdbgrid'
       ? mongoose.connection.getClient()

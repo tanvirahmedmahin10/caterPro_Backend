@@ -9,6 +9,7 @@ Express validates settings at startup, restricts CORS to the configured client a
 - The frontend landing page links to login and public customer registration. Better Auth handles email and password, cookie sessions, JWTs and logout. Google and email ownership verification are pending.
 - Role and activity checks protect the backend auth access endpoints. The first admin can be initialized from the backend terminal. Sign-in resolves the role on the server and opens the corresponding dashboard.
 - Admins can use separate manager and customer directories to list accounts, search, inspect details, and change roles. They can also create managers and change manager activity. Deactivation revokes manager sessions and blocks sign-in.
+- The Category API exposes active categories publicly and allows authenticated admins to create, update, delete, and retrieve inactive categories. Category names are unique regardless of capitalization, and referenced categories cannot be deleted.
 
 ## Conflicts and approval register
 

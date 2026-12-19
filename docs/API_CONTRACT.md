@@ -14,8 +14,11 @@ Business prefix /api/v1. All paths below are relative except Better Auth. Public
 | PATCH /users/role | Implemented. A only. Updates an existing account by exact email to CUSTOMER, MANAGER, or ADMIN. Admins cannot change their own role |
 | POST /users/managers | Implemented. A only. Creates an active manager with name, email, phone number and initial password |
 | PATCH /users/managers/:id/activity | Implemented. A only. Accepts boolean `active`. Deactivation revokes sessions and blocks sign-in |
-| GET /categories | Public |
-| POST /categories, PATCH or DELETE /categories/:id | A, enforce reference policy |
+| GET /categories | Implemented. Public active categories. Paginated with `page` and `limit`. `includeInactive=true` requires A |
+| GET /categories/:id | Implemented. Public active category details. `includeInactive=true` requires A |
+| POST /categories | Implemented. A only. Requires `name`, `description`, and an HTTP(S) `image` URL. `isActive` defaults to true |
+| PATCH /categories/:id | Implemented. A only. Accepts a nonempty subset of `name`, `description`, `image`, and `isActive` |
+| DELETE /categories/:id | Implemented. A only. Deletes an unreferenced category. Returns 409 when a package uses the category |
 | GET /packages, GET /packages/:id | Public available, visible, active-manager packages with menu and public business information |
 | GET /management/packages, GET /management/packages/:id | M own including unavailable, A all with manager and visibility filters |
 | POST /packages | M, derive manager and validate embedded menu |
@@ -35,7 +38,22 @@ Business prefix /api/v1. All paths below are relative except Better Auth. Public
 
 ## Query and response rules
 
-GET /packages accepts search, categoryId, minPrice, maxPrice, sort (priceAsc or priceDesc), page and limit. Apply filters before count and page, break price ties by _id. Proposed featured=true uses eligible popular packages. Paginate collection endpoints with positive page and limit (proposed defaults 1 and 12, maximum 100). Reject invalid IDs, dates, ranges, sort keys and unexpected body fields.
+GET /packages accepts search, categoryId, minPrice, maxPrice, sort (priceAsc or priceDesc), page and limit. Apply filters before count and page, break price ties by _id. Proposed featured=true uses eligible popular packages. Paginate collection endpoints with positive page and limit (defaults 1 and 12, maximum 100 for categories). Reject invalid IDs, dates, ranges, sort keys and unexpected body fields.
+
+### Category requests in Postman
+
+Set `baseUrl` to `http://localhost:8000`. For admin requests, send `POST {{baseUrl}}/api/auth/sign-in/email` with your admin email and password as JSON. Keep the session cookie in Postman's cookie jar, request `GET {{baseUrl}}/api/auth/token`, and set `adminToken` to its `token`. Send `Authorization: Bearer {{adminToken}}` with admin requests. For local sign-in use the configured frontend origin, such as `http://localhost:3000`.
+
+| Method | URL | JSON body |
+| --- | --- | --- |
+| POST | `{{baseUrl}}/api/v1/categories` | `{"name":"Wedding Catering","description":"Menus for wedding receptions.","image":"https://example.com/wedding.jpg"}` |
+| GET | `{{baseUrl}}/api/v1/categories?page=1&limit=12` | |
+| GET | `{{baseUrl}}/api/v1/categories/{{categoryId}}` | |
+| PATCH | `{{baseUrl}}/api/v1/categories/{{categoryId}}` | `{"isActive":false}` |
+| GET | `{{baseUrl}}/api/v1/categories/{{categoryId}}?includeInactive=true` | |
+| DELETE | `{{baseUrl}}/api/v1/categories/{{categoryId}}` | |
+
+Set `categoryId` from `data._id` in the create response. List responses contain `data.categories`, `data.total`, `data.page`, and `data.limit`. A duplicate name returns 409, even if the capitalization differs. Public lookups return 404 after deactivation. Admins can still read those records with `includeInactive=true` on either GET route.
 
 Business success returns {success, message, data, meta?} with {page, limit, total, totalPages} for lists. Use 200 reads/updates, 201 creation, 204 empty deletion. Errors return {success:false, message, errors?} with safe field messages. Use 400 invalid input, 401 invalid identity, 403 forbidden role, 404 missing or inaccessible resource, 409 state or uniqueness conflict, 502 upstream failure and 500 unexpected failure. Native auth and gateway acknowledgements retain provider formats.
 
