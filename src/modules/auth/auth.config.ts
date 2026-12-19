@@ -28,6 +28,16 @@ export function createAuth(database: BetterAuthOptions['database']) {
       },
     },
     databaseHooks: {
+      session: {
+        create: {
+          before: async (session, ctx) => {
+            const user = await ctx?.context.internalAdapter.findUserById(session.userId);
+            if (user && 'active' in user && user.active === false) {
+              throw new APIError('FORBIDDEN', { message: 'This account is deactivated.' });
+            }
+          },
+        },
+      },
       user: {
         create: {
           before: async (user) => ({ data: { ...user, phoneNumber: validatePhone(user.phoneNumber) } }),

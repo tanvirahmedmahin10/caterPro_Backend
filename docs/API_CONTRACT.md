@@ -10,10 +10,8 @@ Business prefix /api/v1. All paths below are relative except Better Auth. Public
 | GET /auth/me | Implemented. Requires a Better Auth bearer token and its matching session cookie. Returns id, name, email and current role. Invalid credentials return 401 and deactivated accounts return 403 |
 | GET /auth/access/customer, GET /auth/access/manager, GET /auth/access/admin | Implemented. Use the same credentials as /auth/me. Returns 204 for an active account with the matching role, 403 for a different role or deactivated account, and 401 for invalid credentials |
 | GET, PATCH /users/me | C/M self, personal fields only plus business fields for M |
-| GET /users | A, role and name/email search |
-| GET /users/:id | A, customer or manager details |
-| PATCH /users/:id/role | A, promote CUSTOMER to MANAGER or ADMIN only |
-| PATCH /users/:id/activity | A, manager only, invalidate access on deactivation |
+| GET /users | Implemented. A only. Lists all roles with profile details, paginated by email. Optional `search` matches name or email |
+| PATCH /users/role | Implemented. A only. Updates an existing account by exact email to CUSTOMER, MANAGER, or ADMIN. Admins cannot change their own role |
 | GET /categories | Public |
 | POST /categories, PATCH or DELETE /categories/:id | A, enforce reference policy |
 | GET /packages, GET /packages/:id | Public available, visible, active-manager packages with menu and public business information |

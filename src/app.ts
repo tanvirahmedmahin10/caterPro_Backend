@@ -1,12 +1,14 @@
-import express, { type RequestHandler } from 'express';
+import express from 'express';
 import cors from 'cors';
 import env from './config/env.js';
-import router from './routes/index.js';
+import createRoutes from './routes/index.js';
+import type { createAuth } from './modules/auth/auth.config.js';
+import { createAuthHandler } from './modules/auth/auth.route.js';
 import globalErrorHandler from './middlewares/globalErrorHandler.js';
 import AppError from './errors/AppError.js';
 import sendResponse from './utils/sendResponse.js';
 
-export default function createApp(authHandler?: RequestHandler) {
+export default function createApp(auth?: ReturnType<typeof createAuth>) {
   const app = express();
   app.disable('x-powered-by');
   app.use((_req, res, next) => {
@@ -26,11 +28,11 @@ export default function createApp(authHandler?: RequestHandler) {
       callback(null, Boolean(origin));
     },
   }));
-  if (authHandler) app.use(authHandler);
+  if (auth) app.use(createAuthHandler(auth));
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
 
-  app.use('/api/v1', router);
+  app.use('/api/v1', createRoutes(auth));
   app.get('/', (_req, res) => {
     sendResponse(res, 200, 'Express TypeScript API is running');
   });

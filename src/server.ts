@@ -3,7 +3,6 @@ import mongoose from 'mongoose';
 import { mongodbAdapter } from 'better-auth/adapters/mongodb';
 import createApp from './app.js';
 import { createAuth } from './modules/auth/auth.config.js';
-import { createAuthHandler } from './modules/auth/auth.route.js';
 import env from './config/env.js';
 import connectDB from './config/db.js';
 
@@ -37,7 +36,7 @@ const startServer = async (): Promise<void> => {
     if (stopping) return;
     const db = mongoose.connection.db;
     if (!db) throw new Error('MongoDB database unavailable');
-    const app = createApp(createAuthHandler(createAuth(mongodbAdapter(db))));
+    const app = createApp(createAuth(mongodbAdapter(db)));
     server = app.listen(env.PORT, (error) => {
       if (error) {
         console.error('Could not listen on the configured port');

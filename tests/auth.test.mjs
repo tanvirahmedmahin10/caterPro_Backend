@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { memoryAdapter } from 'better-auth/adapters/memory';
 
-test('public signup grants only customer access and sessions can be revoked', async (t) => {
+test('public signup, role guards, and admin role changes enforce authorization', async (t) => {
   const origin = 'http://localhost:3000';
   const server = createServer().listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -21,9 +21,9 @@ test('public signup grants only customer access and sessions can be revoked', as
   });
   const { default: createApp } = await import('../src/app.ts');
   const { createAuth } = await import('../src/modules/auth/auth.config.ts');
-  const { createAuthHandler } = await import('../src/modules/auth/auth.route.ts');
   const data = { user: [], account: [], session: [], verification: [], jwks: [] };
-  const app = createApp(createAuthHandler(createAuth(memoryAdapter(data))));
+  const auth = createAuth(memoryAdapter(data));
+  const app = createApp(auth);
   server.on('request', app);
   const request = (path, options) =>
     fetch(`${baseURL}/api/auth/${path}`, options);
@@ -82,6 +82,19 @@ test('public signup grants only customer access and sessions can be revoked', as
   assert.equal((await post('update-user', { active: false, name: profile.name }, cookie)).status, 200);
   assert.equal(data.user[0].role, 'CUSTOMER');
   assert.equal(data.user[0].active, true);
+  const updateRole = (email, role, authHeaders = { cookie, authorization }) =>
+    fetch(`${baseURL}/api/v1/users/role`, {
+      method: 'PATCH',
+      headers: { origin, 'content-type': 'application/json', ...authHeaders },
+      body: JSON.stringify({ email, role }),
+    });
+  assert.equal((await updateRole(credentials.email, 'MANAGER', {})).status, 401);
+  assert.equal((await updateRole(credentials.email, 'MANAGER')).status, 403);
+  const listUsers = (query = '', authHeaders = { cookie, authorization }) =>
+    fetch(`${baseURL}/api/v1/users${query}`, { headers: { origin, ...authHeaders } });
+  assert.equal((await listUsers('', {})).status, 401);
+  assert.equal((await listUsers()).status, 403);
+  assert.equal((await post('admin/create-user', {}, cookie)).status, 404);
   const publicKeys = await (await request('jwks')).json();
   assert.ok(publicKeys.keys.length > 0);
   assert.ok(publicKeys.keys.every(key => key.kid && !('d' in key)));
@@ -125,6 +138,48 @@ test('public signup grants only customer access and sessions can be revoked', as
   assert.equal((await access('admin')).status, 204);
   assert.equal((await access('manager')).status, 403);
   assert.equal((await access('customer')).status, 403);
+
+  assert.equal((await updateRole(' CUSTOMER@example.com ', 'ADMIN')).status, 403);
+  assert.equal((await updateRole(credentials.email, 'MANAGER')).status, 403);
+  assert.equal((await updateRole('missing@example.com', 'MANAGER')).status, 404);
+  const applicant = { email: 'applicant@example.com', password: 'applicant-password-123' };
+  const applicantSignup = await auth.api.signUpEmail({ body: { ...applicant, ...profile, name: 'Applicant Example' }, asResponse: true });
+  assert.equal(applicantSignup.status, 200);
+  assert.equal((await updateRole(applicant.email, 'OWNER')).status, 400);
+  const allUsers = (await (await listUsers()).json()).data;
+  assert.deepEqual(allUsers.users.map(user => user.role), ['CUSTOMER', 'ADMIN']);
+  assert.ok(allUsers.users[1].isSelf);
+  assert.ok(allUsers.users.every(user => !('password' in user)));
+  const byName = (await (await listUsers('?search=applicant%20example')).json()).data;
+  assert.deepEqual(byName.users.map(user => user.email), [applicant.email]);
+  const byEmail = (await (await listUsers('?search=CUSTOMER%40EXAMPLE.COM')).json()).data;
+  assert.deepEqual(byEmail.users.map(user => user.email), [credentials.email]);
+  assert.equal((await listUsers('?page=0')).status, 400);
+  assert.equal((await updateRole(applicant.email, 'MANAGER')).status, 200);
+  const authorizedLogin = await auth.api.signInEmail({ body: applicant, asResponse: true });
+  assert.equal(authorizedLogin.status, 200);
+  const applicantCookie = sessionCookie(authorizedLogin);
+  assert.ok(applicantCookie);
+  assert.equal((await authorizedLogin.json()).user.role, 'MANAGER');
+  const { token: applicantToken } = await (await request('token', { headers: { origin, cookie: applicantCookie } })).json();
+  const applicantAuth = { cookie: applicantCookie, authorization: `Bearer ${applicantToken}` };
+  assert.equal((await updateRole(credentials.email, 'ADMIN', applicantAuth)).status, 403);
+  assert.equal((await updateRole(applicant.email, 'ADMIN')).status, 200);
+  assert.equal((await updateRole(applicant.email, 'ADMIN')).status, 200);
+  assert.equal((await access('manager', applicantAuth)).status, 403);
+  assert.equal((await access('admin', applicantAuth)).status, 204);
+  assert.equal((await updateRole(credentials.email, 'CUSTOMER')).status, 403);
+  assert.equal((await updateRole(applicant.email, 'CUSTOMER')).status, 200);
+  assert.equal((await access('admin', applicantAuth)).status, 403);
+  assert.equal((await access('customer', applicantAuth)).status, 204);
+  assert.equal((await updateRole(applicant.email, 'ADMIN')).status, 200);
+
+  const concurrent = await Promise.all([
+    updateRole(applicant.email, 'MANAGER'),
+    updateRole(credentials.email, 'MANAGER', applicantAuth),
+  ]);
+  assert.deepEqual(concurrent.map(result => result.status).sort(), [200, 403]);
+  assert.equal(data.user.filter(user => user.role === 'ADMIN').length, 1);
 
   assert.equal((await post('sign-out', {}, cookie)).status, 200);
   assert.equal((await me({ cookie, authorization })).status, 401);

@@ -7,7 +7,8 @@ Express validates settings at startup, restricts CORS to the configured client a
 - Booking reads and writes return 403 before reaching services. Keep this guard until ownership checks, scoped queries and server-controlled booking inputs are tested.
 - The existing schema is unchanged. Before enabling writes, verify the unique bookingId index, validate dates and guest counts, and calculate prices and snapshots on the server. See the [field audit](DATABASE_DESIGN.md).
 - The frontend landing page links to login and public customer registration. Better Auth handles email and password, cookie sessions, JWTs and logout. Google and email ownership verification are pending.
-- Role and activity checks now protect the backend auth access endpoints. The first admin can be initialized from the backend terminal. Dashboard routing and the manager and customer management screens are pending review of this step.
+- Role and activity checks protect the backend auth access endpoints. The first admin can be initialized from the backend terminal. Sign-in resolves the role on the server and opens the corresponding dashboard.
+- Admins can list and search all users, view account details, and assign Customer, Manager, or Admin to another existing account. Public registration remains the account creation path.
 
 ## Conflicts and approval register
 
@@ -15,7 +16,7 @@ Express validates settings at startup, restricts CORS to the configured client a
 | --- | --- |
 | Source and layout | Confirm the reviewed 24-page copy and supply any separate model notes. Keep both physical names, backend src/ and client app/ with the existing root alias |
 | Quotes (pp. 2, 5, 7, 13, 17, 20) | Explicit fixed-price rules prevail. Use booking details, confirmation steps and acceptance notices in place of quotation references. No quote records or PDF |
-| Manager onboarding (pp. 2, 5, 15) | Partner CTA leads to Contact. Admin promotes an existing customer after authorization. Bootstrap first admin via controlled one-time operator action. Decide handling of prior customer bookings and active events before role changes or deactivation |
+| Manager onboarding (pp. 2, 5, 15) | Partner CTA leads to Contact. Admin assigns Manager to an existing account. Bootstrap first admin via controlled one-time operator action. Decide how future bookings and active events will be handled when roles change |
 | Availability | Propose Asia/Dhaka, future calendar dates, package toggle plus manager review for scheduling. Confirm lead time, same-day capacity, unavailable dates and whether progress requires event date |
 | Profile and package content | Confirm required registration fields, business publication minimums, single image URL vs gallery/uploads, additional information in snapshot, event name/phone and mandatory rejection/cancellation reasons |
 | Catalog | Block deletion of referenced categories. Keep historical snapshots after package deletion. Rank featured and popular packages by completed count with recent eligible fallback for featured. Confirm category ranking |

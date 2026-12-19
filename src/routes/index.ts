@@ -1,20 +1,13 @@
 import { Router } from 'express';
 import { BookingRoutes } from '../modules/booking/booking.route.js';
 import { HealthRoutes } from '../modules/health/health.route.js';
+import type { createAuth } from '../modules/auth/auth.config.js';
+import { createUserRoleRoutes } from '../modules/user-role/user-role.route.js';
 
-const router = Router();
-
-const moduleRoutes = [
-  {
-    path: '/health',
-    route: HealthRoutes,
-  },
-  {
-    path: '/bookings',
-    route: BookingRoutes,
-  },
-];
-moduleRoutes.forEach((route) => {
-  router.use(route.path, route.route);
-});
-export default router;
+export default function createRoutes(auth?: ReturnType<typeof createAuth>) {
+  const router = Router();
+  router.use('/health', HealthRoutes);
+  router.use('/bookings', BookingRoutes);
+  if (auth) router.use('/users', createUserRoleRoutes(auth));
+  return router;
+}
