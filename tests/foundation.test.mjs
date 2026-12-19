@@ -14,10 +14,12 @@ const settings = {
   DATABASE_URL: 'mongodb://127.0.0.1:27017/test',
   DATABASE_NAME: 'test',
   CLIENT_ORIGIN: 'http://localhost:3000',
+  BETTER_AUTH_SECRET: 'a-local-test-secret-never-used-in-production',
 };
 Object.assign(process.env, settings);
 const { parseEnv } = await import('../src/config/env.ts');
-const { default: app } = await import('../src/app.ts');
+const { default: createApp } = await import('../src/app.ts');
+const app = createApp();
 
 const harness = express();
 harness.disable('x-powered-by');
@@ -48,13 +50,15 @@ const request = (path, options) =>
 
 test('startup validates configuration without printing values', () => {
   assert.equal(parseEnv(settings).PORT, 5000);
-  assert.equal(parseEnv({ DATABASE_URL: settings.DATABASE_URL }).DATABASE_NAME, 'caterPro');
+  assert.equal(parseEnv({ ...settings, DATABASE_NAME: undefined }).DATABASE_NAME, 'caterPro');
   for (const override of [
     { PORT: '65536' }, { PORT: '1.2' }, { PORT: '0' }, { NODE_ENV: 'invalid' },
     { DATABASE_URL: undefined }, { CLIENT_ORIGIN: 'ftp://example.org' },
     { DATABASE_URL: 'secret' }, { DATABASE_NAME: ' ' }, { CLIENT_ORIGIN: '*' },
     { CLIENT_ORIGIN: 'https://user:secret@example.org' },
     { CLIENT_ORIGIN: 'https://example.org/path' },
+    { BETTER_AUTH_SECRET: 'secret' },
+    { BETTER_AUTH_URL: 'http://localhost:5000/api/auth' },
     { NODE_ENV: 'production', CLIENT_ORIGIN: undefined },
   ]) {
     assert.throws(() => parseEnv({ ...settings, ...override }), (error) =>

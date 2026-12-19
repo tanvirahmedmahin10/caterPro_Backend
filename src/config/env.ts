@@ -36,7 +36,20 @@ export function parseEnv(values: NodeJS.ProcessEnv) {
     invalid('CLIENT_ORIGIN');
   }
 
-  return { PORT: Number(port), NODE_ENV, DATABASE_URL, DATABASE_NAME, CLIENT_ORIGIN: url.origin };
+  const authOrigin = values.BETTER_AUTH_URL ?? (NODE_ENV === 'production' ? '' : `http://localhost:${port}`);
+  const authURL = URL.parse(authOrigin);
+  if (!authURL || !['http:', 'https:'].includes(authURL.protocol) ||
+      (authOrigin !== authURL.origin && authOrigin !== authURL.origin + '/') ||
+      (NODE_ENV === 'production' && authURL.protocol !== 'https:')) {
+    invalid('BETTER_AUTH_URL');
+  }
+  const BETTER_AUTH_SECRET = values.BETTER_AUTH_SECRET?.trim();
+  if (!BETTER_AUTH_SECRET || BETTER_AUTH_SECRET.length < 32) invalid('BETTER_AUTH_SECRET');
+
+  return {
+    PORT: Number(port), NODE_ENV, DATABASE_URL, DATABASE_NAME, CLIENT_ORIGIN: url.origin,
+    BETTER_AUTH_URL: authURL.origin, BETTER_AUTH_SECRET,
+  };
 }
 
 export default parseEnv(process.env);

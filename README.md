@@ -12,6 +12,12 @@ Use Node.js 24 and npm. Run npm ci in this directory. For a new setup copy .env.
 
 GET /api/v1/health checks MongoDB readiness (200 or 503). SIGINT and SIGTERM drain HTTP requests and disconnect MongoDB with a ten-second shutdown limit.
 
+## Email and password authentication
+
+Set BETTER_AUTH_URL to the backend origin and CLIENT_ORIGIN to the frontend origin. Use the same hostname for both in local development, such as localhost on ports 8000 and 3000. Generate a private BETTER_AUTH_SECRET in .env with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`. Production needs an HTTPS backend origin. Plan on deploying both apps on the same site so browser session cookies work.
+
+Run both dev servers and open /register on the frontend. Register with a development email, refresh the homepage to confirm the session, log out and sign in again at /login. Better Auth uses the Mongoose connection and initializes auth indexes in MongoDB. Public signups always receive the CUSTOMER role. Email ownership verification and Google sign-in are pending.
+
 ## Checks
 
 Run npm run type-check, npm test and npm run build. Tests use a temporary loopback port without opening a database connection. Run npm start only after building and configuring the database.
