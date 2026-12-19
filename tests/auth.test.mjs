@@ -94,6 +94,18 @@ test('public signup, role guards, and admin role changes enforce authorization',
     fetch(`${baseURL}/api/v1/users${query}`, { headers: { origin, ...authHeaders } });
   assert.equal((await listUsers('', {})).status, 401);
   assert.equal((await listUsers()).status, 403);
+  const managerForm = { email: 'manager@example.com', password: 'manager-password-123', ...profile, name: 'Test Manager', role: 'ADMIN' };
+  const createManager = (body = managerForm, authHeaders = { cookie, authorization }) =>
+    fetch(`${baseURL}/api/v1/users/managers`, {
+      method: 'POST', headers: { origin, 'content-type': 'application/json', ...authHeaders }, body: JSON.stringify(body),
+    });
+  const setActivity = (id, active, authHeaders = { cookie, authorization }) =>
+    fetch(`${baseURL}/api/v1/users/managers/${id}/activity`, {
+      method: 'PATCH', headers: { origin, 'content-type': 'application/json', ...authHeaders }, body: JSON.stringify({ active }),
+    });
+  assert.equal((await createManager(managerForm, {})).status, 401);
+  assert.equal((await createManager()).status, 403);
+  assert.equal((await setActivity(data.user[0].id, false)).status, 403);
   assert.equal((await post('admin/create-user', {}, cookie)).status, 404);
   const publicKeys = await (await request('jwks')).json();
   assert.ok(publicKeys.keys.length > 0);
@@ -155,6 +167,39 @@ test('public signup, role guards, and admin role changes enforce authorization',
   const byEmail = (await (await listUsers('?search=CUSTOMER%40EXAMPLE.COM')).json()).data;
   assert.deepEqual(byEmail.users.map(user => user.email), [credentials.email]);
   assert.equal((await listUsers('?page=0')).status, 400);
+  assert.equal((await listUsers('?role=OWNER')).status, 400);
+  const customers = (await (await listUsers('?role=CUSTOMER&search=example')).json()).data;
+  assert.deepEqual(customers.users.map(user => user.email), [applicant.email]);
+  assert.equal((await setActivity(data.user[1].id, false)).status, 404);
+
+  const createdManager = await createManager();
+  assert.equal(createdManager.status, 201, await createdManager.clone().text());
+  assert.deepEqual((await createdManager.json()).data, { email: managerForm.email });
+  assert.equal((await createManager()).status, 409);
+  const managers = (await (await listUsers('?role=MANAGER&search=example')).json()).data;
+  assert.deepEqual(managers.users.map(user => user.email), [managerForm.email]);
+  const [manager] = managers.users;
+  assert.equal(manager.role, 'MANAGER');
+  assert.equal(manager.active, true);
+  assert.equal(manager.phoneNumber, '+8801700123456');
+
+  const managerCredentials = { email: managerForm.email, password: managerForm.password };
+  const signIn = (body) => auth.api.signInEmail({ body, asResponse: true });
+  const managerLogin = await signIn(managerCredentials);
+  assert.equal(managerLogin.status, 200);
+  const managerCookie = sessionCookie(managerLogin);
+  const { token: managerToken } = await (await request('token', { headers: { origin, cookie: managerCookie } })).json();
+  const managerAuth = { cookie: managerCookie, authorization: `Bearer ${managerToken}` };
+  assert.equal((await access('manager', managerAuth)).status, 204);
+  assert.equal((await setActivity(manager.id, false, managerAuth)).status, 403);
+  assert.equal((await setActivity(manager.id, 'false')).status, 400);
+  assert.equal((await setActivity(manager.id, false)).status, 200);
+  assert.equal((await access('manager', managerAuth)).status, 401);
+  assert.equal((await signIn(managerCredentials)).status, 403);
+  assert.equal((await setActivity(manager.id, true)).status, 200);
+  assert.equal((await access('manager', managerAuth)).status, 401);
+  assert.equal((await signIn(managerCredentials)).status, 200);
+
   assert.equal((await updateRole(applicant.email, 'MANAGER')).status, 200);
   const authorizedLogin = await auth.api.signInEmail({ body: applicant, asResponse: true });
   assert.equal(authorizedLogin.status, 200);

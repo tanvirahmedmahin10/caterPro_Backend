@@ -36,7 +36,12 @@ const startServer = async (): Promise<void> => {
     if (stopping) return;
     const db = mongoose.connection.db;
     if (!db) throw new Error('MongoDB database unavailable');
-    const app = createApp(createAuth(mongodbAdapter(db)));
+    const topology = await db.command({ hello: 1 });
+    if (stopping) return;
+    const client = topology.setName || topology.msg === 'isdbgrid'
+      ? mongoose.connection.getClient()
+      : undefined;
+    const app = createApp(createAuth(mongodbAdapter(db, { client })));
     server = app.listen(env.PORT, (error) => {
       if (error) {
         console.error('Could not listen on the configured port');

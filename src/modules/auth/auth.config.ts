@@ -1,6 +1,7 @@
 import { betterAuth, type BetterAuthOptions } from 'better-auth';
 import { APIError } from 'better-auth/api';
-import { jwt } from 'better-auth/plugins';
+import { admin, jwt } from 'better-auth/plugins';
+import { adminAc, userAc } from 'better-auth/plugins/admin/access';
 import env from '../../config/env.js';
 
 export const jwtAlgorithm = 'EdDSA';
@@ -9,11 +10,17 @@ export const userRoles = ['CUSTOMER', 'MANAGER', 'ADMIN'] as const;
 export type UserRole = (typeof userRoles)[number];
 
 export function createAuth(database: BetterAuthOptions['database']) {
+  const managerAccounts = admin({
+    defaultRole: 'CUSTOMER',
+    adminRoles: ['ADMIN'],
+    roles: { ADMIN: adminAc, CUSTOMER: userAc, MANAGER: userAc },
+  });
   return betterAuth({
     database,
     baseURL: env.BETTER_AUTH_URL,
     secret: env.BETTER_AUTH_SECRET,
     trustedOrigins: [env.CLIENT_ORIGIN],
+    disabledPaths: ['/admin/create-user'],
     emailAndPassword: { enabled: true, minPasswordLength: 8, maxPasswordLength: 128 },
     user: {
       additionalFields: {
@@ -50,7 +57,11 @@ export function createAuth(database: BetterAuthOptions['database']) {
       },
     },
     rateLimit: { enabled: true },
-    plugins: [jwt({
+    plugins: [{
+      id: managerAccounts.id,
+      // Expose creation through the application's guarded manager endpoint.
+      endpoints: { createUser: managerAccounts.endpoints.createUser },
+    }, jwt({
       disableSettingJwtHeader: true,
       jwks: { keyPairConfig: { alg: jwtAlgorithm } },
       jwt: {
