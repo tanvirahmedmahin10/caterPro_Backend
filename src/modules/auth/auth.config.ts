@@ -5,6 +5,8 @@ import env from '../../config/env.js';
 
 export const jwtAlgorithm = 'EdDSA';
 export const jwtAudience = 'caterpro-api';
+export const userRoles = ['CUSTOMER', 'MANAGER', 'ADMIN'] as const;
+export type UserRole = (typeof userRoles)[number];
 
 export function createAuth(database: BetterAuthOptions['database']) {
   return betterAuth({
@@ -17,11 +19,12 @@ export function createAuth(database: BetterAuthOptions['database']) {
       additionalFields: {
         phoneNumber: { type: 'string', required: false },
         role: {
-          type: ['CUSTOMER', 'MANAGER', 'ADMIN'],
+          type: [...userRoles],
           required: true,
           defaultValue: 'CUSTOMER',
           input: false,
         },
+        active: { type: 'boolean', required: false, defaultValue: true, input: false },
       },
     },
     databaseHooks: {

@@ -3,28 +3,38 @@ import { fromNodeHeaders, toNodeHandler } from 'better-auth/node';
 import env from '../../config/env.js';
 import AppError from '../../errors/AppError.js';
 import { maxProfileImageSize, uploadProfileImage } from './auth-image.service.js';
-import { createAuth } from './auth.config.js';
-import { requireUser } from './auth.middleware.js';
+import { userRoles, type createAuth } from './auth.config.js';
+import { assertActiveUser, requireRole, requireUser } from './auth.middleware.js';
 import sendResponse from '../../utils/sendResponse.js';
 
 export function createAuthHandler(auth: ReturnType<typeof createAuth>) {
   const router = Router();
   const handler = toNodeHandler(auth);
   const recentUploads = new Set<string>();
+  const verifyUser = requireUser(auth);
 
-  router.get('/api/v1/auth/me', (_req, res, next) => {
+  router.use('/api/v1/auth', (_req, res, next) => {
     res.set('Cache-Control', 'no-store');
     next();
-  }, requireUser(auth), (_req, res) => {
+  });
+
+  router.get('/api/v1/auth/me', verifyUser, (_req, res) => {
     const { id, name, email, role } = res.locals.user;
     sendResponse(res, 200, 'User verified', { id, name, email, role });
   });
 
+  for (const role of userRoles) {
+    router.get(`/api/v1/auth/access/${role.toLowerCase()}`, verifyUser, requireRole(role), (_req, res) => {
+      res.status(204).end();
+    });
+  }
+
   router.post('/api/auth/profile-image', async (req, res, next) => {
     if (req.get('origin') !== env.CLIENT_ORIGIN) throw new AppError(403, 'Origin not allowed.');
     const headers = fromNodeHeaders(req.headers);
-    const session = await auth.api.getSession({ headers });
+    const session = await auth.api.getSession({ headers, query: { disableCookieCache: true } });
     if (!session) throw new AppError(401, 'Log in to upload a profile photo.');
+    assertActiveUser(session.user);
     res.locals.auth = { headers, userId: session.user.id };
     next();
   }, raw({ type: ['image/jpeg', 'image/png'], limit: maxProfileImageSize, inflate: false }),

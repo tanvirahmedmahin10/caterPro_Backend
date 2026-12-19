@@ -24,13 +24,19 @@ Customer signup requires a phone number and accepts an optional JPEG or PNG prof
 
 After login, get a five-minute JWT with `authClient.token()` or `GET /api/auth/token`. Send it as `Authorization: Bearer <token>` with the session cookie to `GET /api/v1/auth/me`. In the browser, send the cookie with `credentials: "include"` and keep the JWT in memory.
 
-The backend uses `jose` to verify the token against Better Auth's public keys at `GET /api/auth/jwks` on `BETTER_AUTH_URL`. The token must also match the current session, so logging out revokes access. The endpoint returns the user's current role from the session lookup. It returns 401 without a valid token and matching session.
+The backend verifies the token against Better Auth's public keys at `/api/auth/jwks` and checks that it matches the current session. `/api/v1/auth/me` returns the user's current role. Invalid credentials return 401 and deactivated accounts receive 403.
 
-## Verify the signed-in user
+Use the same credentials for `GET /api/v1/auth/access/customer`, `/api/v1/auth/access/manager` or `/api/v1/auth/access/admin`. Each returns 204 for the matching active role, 403 for a different role or deactivated account, and 401 for missing or invalid credentials. The role and activity are checked against the current database-backed session on each request. Accounts created before the `active` field was added are treated as active.
 
-After login, get a five-minute JWT with `authClient.token()` or `GET /api/auth/token`. Send it as `Authorization: Bearer <token>` with the session cookie to `GET /api/v1/auth/me`. In the browser, send the cookie with `credentials: "include"` and keep the JWT in memory.
+## Initialize the first admin
 
-The backend uses `jose` to verify the token against Better Auth's public keys at `GET /api/auth/jwks` on `BETTER_AUTH_URL`. The token must also match the current session, so logging out revokes access. The endpoint returns the user's current role from the session lookup. It returns 401 without a valid token and matching session.
+Register an account you control and verify you can sign in. From the backend directory, run the command below with that account's email and the backend `.env` pointed at the intended database.
+
+```powershell
+npm run bootstrap:admin -- admin@example.com
+```
+
+The command promotes the existing customer in Better Auth's user collection and requires operator access to MongoDB, including permission to create the bootstrap index. It refuses to run when an admin already exists. Sign in again and call `/api/v1/auth/me` to confirm the `ADMIN` role. The admin access endpoint should return 204, and the customer and manager endpoints should return 403. A separate newly registered account should still return `CUSTOMER` and receive 403 from the admin endpoint.
 
 ## Checks
 

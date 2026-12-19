@@ -3,12 +3,25 @@ import { fromNodeHeaders } from 'better-auth/node';
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose';
 import env from '../../config/env.js';
 import AppError from '../../errors/AppError.js';
-import { jwtAlgorithm, jwtAudience, type createAuth } from './auth.config.js';
+import { jwtAlgorithm, jwtAudience, type UserRole, type createAuth } from './auth.config.js';
 
 type Auth = ReturnType<typeof createAuth>;
 type AuthLocals = { user: NonNullable<Awaited<ReturnType<Auth['api']['getSession']>>>['user'] };
+type AuthGuard = RequestHandler<unknown, unknown, unknown, unknown, AuthLocals>;
 
-export function requireUser(auth: Auth): RequestHandler<unknown, unknown, unknown, unknown, AuthLocals> {
+export function assertActiveUser(user: AuthLocals['user']): void {
+  if (user.active === false) throw new AppError(403, 'This account is deactivated');
+}
+
+export function requireRole(role: UserRole): AuthGuard {
+  return (_req, res, next) => {
+    if (!res.locals.user) throw new AppError(401, 'Sign in to continue');
+    if (res.locals.user.role !== role) throw new AppError(403, 'Access denied for this role');
+    next();
+  };
+}
+
+export function requireUser(auth: Auth): AuthGuard {
   const jwks = createRemoteJWKSet(new URL('/api/auth/jwks', env.BETTER_AUTH_URL), {
     timeoutDuration: 2000,
   });
@@ -39,6 +52,7 @@ export function requireUser(auth: Auth): RequestHandler<unknown, unknown, unknow
       throw unauthorized;
     }
 
+    assertActiveUser(session.user);
     res.locals.user = session.user;
     next();
   };

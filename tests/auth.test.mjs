@@ -38,7 +38,7 @@ test('public signup grants only customer access and sessions can be revoked', as
   const missingPhone = await post('sign-up/email', { ...credentials, name: profile.name });
   assert.equal(missingPhone.status, 400);
   assert.equal(data.user.length, 0);
-  const signup = await post('sign-up/email', { ...credentials, ...profile, role: 'ADMIN' });
+  const signup = await post('sign-up/email', { ...credentials, ...profile, role: 'ADMIN', active: false });
   assert.equal(signup.status, 200);
   const sessionCookie = response => response.headers.getSetCookie()
     .find(value => value.startsWith('better-auth.session_token='))?.split(';')[0];
@@ -46,6 +46,7 @@ test('public signup grants only customer access and sessions can be revoked', as
   assert.ok(signupCookie);
   assert.equal((await signup.json()).user.role, 'CUSTOMER');
   assert.equal(data.user[0].role, 'CUSTOMER');
+  assert.equal(data.user[0].active, true);
   assert.equal(data.user[0].phoneNumber, '+8801700123456');
   assert.equal((await post('sign-in/email', { ...credentials, password: 'incorrect-password' })).status, 401);
   assert.equal((await post('sign-up/email', { ...credentials, ...profile })).status, 422);
@@ -71,6 +72,16 @@ test('public signup grants only customer access and sessions can be revoked', as
   assert.equal(verified.status, 200);
   assert.equal(verified.headers.get('cache-control'), 'no-store');
   assert.equal((await verified.json()).data.role, 'CUSTOMER');
+  const access = (role, headers = { cookie, authorization }) =>
+    fetch(`${baseURL}/api/v1/auth/access/${role}`, { headers: { origin, ...headers } });
+  assert.equal((await access('customer', {})).status, 401);
+  assert.equal((await access('customer')).status, 204);
+  assert.equal((await access('manager')).status, 403);
+  assert.equal((await access('admin')).status, 403);
+  assert.equal((await post('update-user', { role: 'ADMIN' }, cookie)).status, 400);
+  assert.equal((await post('update-user', { active: false, name: profile.name }, cookie)).status, 200);
+  assert.equal(data.user[0].role, 'CUSTOMER');
+  assert.equal(data.user[0].active, true);
   const publicKeys = await (await request('jwks')).json();
   assert.ok(publicKeys.keys.length > 0);
   assert.ok(publicKeys.keys.every(key => key.kid && !('d' in key)));
@@ -97,6 +108,23 @@ test('public signup grants only customer access and sessions can be revoked', as
   assert.equal((await uploaded.json()).image, data.user[0].image);
   assert.equal(data.user[0].image, 'https://i.ibb.co/example/profile.png');
   assert.equal(uploads, 1);
+
+  // Change the database state while retaining the original cookie and JWT.
+  data.user[0].role = 'MANAGER';
+  delete data.user[0].active;
+  assert.equal((await access('manager')).status, 204);
+  assert.equal((await access('customer')).status, 403);
+  assert.equal((await access('admin')).status, 403);
+  data.user[0].active = false;
+  assert.equal((await access('manager')).status, 403);
+  assert.equal((await me({ cookie, authorization })).status, 403);
+  assert.equal((await upload(png, cookie)).status, 403);
+  assert.equal(uploads, 1);
+  data.user[0].active = true;
+  data.user[0].role = 'ADMIN';
+  assert.equal((await access('admin')).status, 204);
+  assert.equal((await access('manager')).status, 403);
+  assert.equal((await access('customer')).status, 403);
 
   assert.equal((await post('sign-out', {}, cookie)).status, 200);
   assert.equal((await me({ cookie, authorization })).status, 401);

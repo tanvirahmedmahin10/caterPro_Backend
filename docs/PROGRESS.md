@@ -6,7 +6,8 @@ Express validates settings at startup, restricts CORS to the configured client a
 
 - Booking reads and writes return 403 before reaching services. Keep this guard until ownership checks, scoped queries and server-controlled booking inputs are tested.
 - The existing schema is unchanged. Before enabling writes, verify the unique bookingId index, validate dates and guest counts, and calculate prices and snapshots on the server. See the [field audit](DATABASE_DESIGN.md).
-- The frontend landing page links to login and public customer registration. Better Auth handles email and password, cookie sessions and logout. Google, email ownership verification, JWT and role management are pending.
+- The frontend landing page links to login and public customer registration. Better Auth handles email and password, cookie sessions, JWTs and logout. Google and email ownership verification are pending.
+- Role and activity checks now protect the backend auth access endpoints. The first admin can be initialized from the backend terminal. Dashboard routing and the manager and customer management screens are pending review of this step.
 
 ## Conflicts and approval register
 
