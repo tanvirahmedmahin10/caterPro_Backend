@@ -1,6 +1,10 @@
 import { betterAuth, type BetterAuthOptions } from 'better-auth';
 import { APIError } from 'better-auth/api';
+import { jwt } from 'better-auth/plugins';
 import env from '../../config/env.js';
+
+export const jwtAlgorithm = 'EdDSA';
+export const jwtAudience = 'caterpro-api';
 
 export function createAuth(database: BetterAuthOptions['database']) {
   return betterAuth({
@@ -33,6 +37,16 @@ export function createAuth(database: BetterAuthOptions['database']) {
       },
     },
     rateLimit: { enabled: true },
+    plugins: [jwt({
+      disableSettingJwtHeader: true,
+      jwks: { keyPairConfig: { alg: jwtAlgorithm } },
+      jwt: {
+        issuer: env.BETTER_AUTH_URL,
+        audience: jwtAudience,
+        expirationTime: '5m',
+        definePayload: ({ session }) => ({ sid: session.id }),
+      },
+    })],
     advanced: { ipAddress: { ipAddressHeaders: ['x-caterpro-client-ip'] } },
   });
 }

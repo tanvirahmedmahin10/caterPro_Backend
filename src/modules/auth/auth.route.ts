@@ -4,11 +4,21 @@ import env from '../../config/env.js';
 import AppError from '../../errors/AppError.js';
 import { maxProfileImageSize, uploadProfileImage } from './auth-image.service.js';
 import { createAuth } from './auth.config.js';
+import { requireUser } from './auth.middleware.js';
+import sendResponse from '../../utils/sendResponse.js';
 
 export function createAuthHandler(auth: ReturnType<typeof createAuth>) {
   const router = Router();
   const handler = toNodeHandler(auth);
   const recentUploads = new Set<string>();
+
+  router.get('/api/v1/auth/me', (_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  }, requireUser(auth), (_req, res) => {
+    const { id, name, email, role } = res.locals.user;
+    sendResponse(res, 200, 'User verified', { id, name, email, role });
+  });
 
   router.post('/api/auth/profile-image', async (req, res, next) => {
     if (req.get('origin') !== env.CLIENT_ORIGIN) throw new AppError(403, 'Origin not allowed.');

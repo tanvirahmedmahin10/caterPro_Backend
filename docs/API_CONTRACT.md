@@ -7,6 +7,7 @@ Business prefix /api/v1. All paths below are relative except Better Auth. Public
 | Method and path | Access and constraints |
 | --- | --- |
 | GET/POST /api/auth/* (absolute) | Better Auth native contracts for password and Google sign-up/login, callback, session, logout, token and public JWKS. Session required for token. Disallow privileged profile fields on every auth path |
+| GET /auth/me | Implemented. Requires a Better Auth bearer token and its active session cookie. Returns id, name, email and current role. Invalid credentials return 401 |
 | GET, PATCH /users/me | C/M self, personal fields only plus business fields for M |
 | GET /users | A, role and name/email search |
 | GET /users/:id | A, customer or manager details |

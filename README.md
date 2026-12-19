@@ -20,6 +20,18 @@ Run both dev servers and open /register on the frontend. Register with a develop
 
 Customer signup requires a phone number and accepts an optional JPEG or PNG profile photo up to 5 MB. Set `IMGBB_API_KEY` in the private backend `.env` and restart the backend to enable uploads. The frontend creates the account first, then uploads the selected photo with the new session. MongoDB stores the phone number and the ImgBB URL on the user. If the upload fails, the customer can retry with their existing session or continue without a photo.
 
+## Verify the signed-in user
+
+After login, get a five-minute JWT with `authClient.token()` or `GET /api/auth/token`. Send it as `Authorization: Bearer <token>` with the session cookie to `GET /api/v1/auth/me`. In the browser, send the cookie with `credentials: "include"` and keep the JWT in memory.
+
+The backend uses `jose` to verify the token against Better Auth's public keys at `GET /api/auth/jwks` on `BETTER_AUTH_URL`. The token must also match the current session, so logging out revokes access. The endpoint returns the user's current role from the session lookup. It returns 401 without a valid token and matching session.
+
+## Verify the signed-in user
+
+After login, get a five-minute JWT with `authClient.token()` or `GET /api/auth/token`. Send it as `Authorization: Bearer <token>` with the session cookie to `GET /api/v1/auth/me`. In the browser, send the cookie with `credentials: "include"` and keep the JWT in memory.
+
+The backend uses `jose` to verify the token against Better Auth's public keys at `GET /api/auth/jwks` on `BETTER_AUTH_URL`. The token must also match the current session, so logging out revokes access. The endpoint returns the user's current role from the session lookup. It returns 401 without a valid token and matching session.
+
 ## Checks
 
 Run npm run type-check, npm test and npm run build. Tests use a temporary loopback port without opening a database connection. Run npm start only after building and configuring the database.
