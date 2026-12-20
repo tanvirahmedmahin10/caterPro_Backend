@@ -1,7 +1,7 @@
 import type { Request } from 'express';
 import mongoose from 'mongoose';
 import { isCategoryImageUrl } from '../category/category.validation.js';
-import type { PackageInput, PackageUpdate } from './package.interface.js';
+import type { PackageInput, PackageListQuery, PackageUpdate } from './package.interface.js';
 
 type MenuItem = PackageInput['menuItems'][number];
 
@@ -101,4 +101,29 @@ export function packagePatch(input: Pick<Request, 'params'> & { body: unknown })
   const params = packageId(input);
   const changes = parseChanges(input.body);
   return params && changes ? { ...params, changes } : null;
+}
+
+function parseQueryInteger(value: unknown): number | null {
+  if (typeof value !== 'string' || !/^\d+$/.test(value)) return null;
+  const number = Number(value);
+  return Number.isSafeInteger(number) ? number : null;
+}
+
+export function packageList({ query }: Pick<Request, 'query'>): PackageListQuery | null {
+  const { search, categoryId, sort } = query;
+  if (search !== undefined && (typeof search !== 'string' || search.trim().length > packageTextLimits.name)) return null;
+  if (categoryId !== undefined && (typeof categoryId !== 'string' || !mongoose.isObjectIdOrHexString(categoryId))) return null;
+  if (sort !== undefined && sort !== 'priceAsc' && sort !== 'priceDesc') return null;
+
+  const minPrice = query.minPrice === undefined ? undefined : parseQueryInteger(query.minPrice);
+  const maxPrice = query.maxPrice === undefined ? undefined : parseQueryInteger(query.maxPrice);
+  if (minPrice === null || maxPrice === null) return null;
+  if (minPrice !== undefined && maxPrice !== undefined && minPrice > maxPrice) return null;
+
+  const page = query.page === undefined ? 1 : parseQueryInteger(query.page);
+  const limit = query.limit === undefined ? 12 : parseQueryInteger(query.limit);
+  if (page === null || page < 1 || limit === null || limit < 1 || limit > 100) return null;
+  if (!Number.isSafeInteger((page - 1) * limit)) return null;
+
+  return { search: search?.trim(), categoryId, minPrice, maxPrice, sort, page, limit };
 }

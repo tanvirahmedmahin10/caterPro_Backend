@@ -4,7 +4,7 @@ import type { createAuth } from '../auth/auth.config.js';
 import { requireRole, requireUser } from '../auth/auth.middleware.js';
 import { createPackageController } from './package.controller.js';
 import { createPackageService } from './package.service.js';
-import { packageCreate, packageId, packagePatch } from './package.validation.js';
+import { packageCreate, packageId, packageList, packagePatch } from './package.validation.js';
 
 const noStore: RequestHandler = (_req, res, next) => {
   res.set('Cache-Control', 'no-store');
@@ -19,7 +19,7 @@ export function createPackageRoutes(auth: ReturnType<typeof createAuth>) {
   const staff = requireRole('MANAGER', 'ADMIN');
 
   catalog.use(noStore);
-  catalog.get('/', controller.listPublic);
+  catalog.get('/', validateRequest(packageList), controller.listPublic);
   catalog.get('/:id', validateRequest(packageId), controller.lookupPublic);
   catalog.post('/', verifyUser, requireRole('MANAGER'), validateRequest(packageCreate), controller.create);
   catalog.patch('/:id', verifyUser, staff, validateRequest(packagePatch), controller.update);

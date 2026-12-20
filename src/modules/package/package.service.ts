@@ -1,8 +1,9 @@
+import type { QueryFilter, SortOrder } from 'mongoose';
 import AppError from '../../errors/AppError.js';
 import type { createAuth } from '../auth/auth.config.js';
 import { Category } from '../category/category.model.js';
 import { categoryService } from '../category/category.service.js';
-import type { PackageActor, PackageInput, PackageUpdate } from './package.interface.js';
+import type { IPackage, PackageActor, PackageInput, PackageListQuery, PackageUpdate } from './package.interface.js';
 import { Package } from './package.model.js';
 
 function managedBy(actor: PackageActor) {
@@ -19,7 +20,7 @@ function checkPublicationFields(actor: PackageActor, changes: PackageUpdate): vo
 }
 
 export function createPackageService(auth: ReturnType<typeof createAuth>) {
-  async function publicPackages() {
+  async function publicPackages(categoryId?: string) {
     const { adapter } = await auth.$context;
     const [managers, categories] = await Promise.all([
       adapter.findMany<{ id: string }>({
@@ -27,7 +28,7 @@ export function createPackageService(auth: ReturnType<typeof createAuth>) {
         where: [{ field: 'role', value: 'MANAGER' }, { field: 'active', operator: 'ne', value: false }],
         select: ['id'],
       }),
-      Category.distinct('_id', { isActive: true }),
+      Category.distinct('_id', categoryId ? { _id: categoryId, isActive: true } : { isActive: true }),
     ]);
     return {
       isAvailable: true,
@@ -43,8 +44,30 @@ export function createPackageService(auth: ReturnType<typeof createAuth>) {
       return categoryService.withActiveCategory(input.categoryId, () => Package.create({ ...input, managerId: actor.id }));
     },
 
-    async listPublic() {
-      return Package.find(await publicPackages()).lean();
+    async listPublic({ search, categoryId, minPrice, maxPrice, sort, page, limit }: PackageListQuery) {
+      const filter: QueryFilter<IPackage> = await publicPackages(categoryId);
+      if (search) {
+        // Treat punctuation in a package name as literal text.
+        const escapedSearch = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        filter.name = { $regex: escapedSearch, $options: 'i' };
+      }
+
+      if (minPrice !== undefined || maxPrice !== undefined) {
+        filter.pricePerPerson = {
+          ...(minPrice !== undefined && { $gte: minPrice }),
+          ...(maxPrice !== undefined && { $lte: maxPrice }),
+        };
+      }
+
+      const order: Record<string, SortOrder> = sort
+        ? { pricePerPerson: sort === 'priceAsc' ? 1 : -1, _id: 1 }
+        : { _id: 1 };
+
+      const [packages, total] = await Promise.all([
+        Package.find(filter).sort(order).skip((page - 1) * limit).limit(limit).lean(),
+        Package.countDocuments(filter),
+      ]);
+      return { packages, meta: { page, limit, total, totalPages: Math.ceil(total / limit) } };
     },
 
     async lookupPublic(id: string) {

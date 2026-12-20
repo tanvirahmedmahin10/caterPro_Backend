@@ -10,7 +10,7 @@ Express validates settings at startup, restricts CORS to the configured client a
 - Role and activity checks protect the backend auth access endpoints. The first admin can be initialized from the backend terminal. Sign-in resolves the role on the server and opens the corresponding dashboard.
 - Admins can use separate manager and customer directories to list accounts, search, inspect details, and change roles. They can also create managers and change manager activity. Deactivation revokes manager sessions and blocks sign-in.
 - The Category API exposes active categories publicly and allows authenticated admins to create, update, delete, and retrieve inactive categories. Category names are unique regardless of capitalization, and referenced categories cannot be deleted.
-- The Package API supports owner-scoped manager CRUD, admin moderation, and public reads filtered by publication and account/category activity. Package deletion leaves booking snapshots intact. Advanced search and pagination are pending.
+- The Package API supports owner-scoped manager CRUD, admin moderation, and public reads filtered by publication and account/category activity. The public catalog supports name search, category and price filters, price sorting, and pagination. Package deletion leaves booking snapshots intact.
 
 ## Conflicts and approval register
 

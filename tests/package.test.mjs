@@ -62,11 +62,19 @@ test('package requests validate embedded data and enforce roles and ownership', 
   });
 
   t.mock.method(Category, 'exists', async ({ _id, isActive }) => _id === categoryId && isActive ? { _id } : null);
-  t.mock.method(Category, 'distinct', async () => [categoryId]);
+  const distinct = t.mock.method(Category, 'distinct', async (_field, filter) =>
+    !filter._id || filter._id === categoryId ? [categoryId] : []);
   const create = t.mock.method(Package, 'create', async (fields) => ({ _id: packageId, ...fields }));
   const row = { _id: packageId, managerId: owner.user.id };
   const matchesOwner = (filter) => !filter.managerId || filter.managerId === owner.user.id || filter.managerId.$in?.includes(owner.user.id);
-  const find = t.mock.method(Package, 'find', (filter) => ({ lean: async () => matchesOwner(filter) ? [row] : [] }));
+  const matchingRows = (filter) => matchesOwner(filter) && filter.categoryId?.$in.length !== 0 ? [row] : [];
+  const queryMethods = {
+    sort: t.mock.fn(function () { return this; }),
+    skip: t.mock.fn(function () { return this; }),
+    limit: t.mock.fn(function () { return this; }),
+  };
+  const find = t.mock.method(Package, 'find', (filter) => ({ ...queryMethods, lean: async () => matchingRows(filter) }));
+  const count = t.mock.method(Package, 'countDocuments', async (filter) => matchingRows(filter).length);
   t.mock.method(Package, 'findOne', (filter) => ({ lean: async () => matchesOwner(filter) ? row : null }));
   const update = t.mock.method(Package, 'findOneAndUpdate', (filter, changes) => ({
     lean: () => ({ exec: async () => matchesOwner(filter) ? { ...row, ...changes.$set } : null }),
@@ -102,11 +110,42 @@ test('package requests validate embedded data and enforce roles and ownership', 
   assert.equal((await request('GET', `/management${path}`, admin)).status, 200);
   assert.equal((await request('GET', '/packages/not-an-id')).status, 400);
   assert.equal((await request('GET', path)).status, 200);
-  await request('GET', '/packages');
-  assert.deepEqual(find.mock.calls.at(-1).arguments, [{
+  const publicBase = {
     isAvailable: true, isVisible: true,
     managerId: { $in: [owner.user.id, other.user.id] }, categoryId: { $in: [categoryId] },
+  };
+  const initialList = await request('GET', '/packages');
+  assert.deepEqual((await initialList.json()).meta, { page: 1, limit: 12, total: 1, totalPages: 1 });
+  assert.deepEqual(find.mock.calls.at(-1).arguments, [publicBase]);
+  assert.deepEqual(queryMethods.sort.mock.calls.at(-1).arguments, [{ _id: 1 }]);
+
+  const query = new URLSearchParams({
+    search: ' Buffet (A)+ ', categoryId, minPrice: '0', maxPrice: '500', sort: 'priceDesc', page: '2', limit: '3',
+  });
+  const searched = await request('GET', `/packages?${query}`);
+  assert.equal(searched.status, 200);
+  assert.deepEqual((await searched.json()).meta, { page: 2, limit: 3, total: 1, totalPages: 1 });
+  assert.deepEqual(distinct.mock.calls.at(-1).arguments, ['_id', { _id: categoryId, isActive: true }]);
+  assert.deepEqual(find.mock.calls.at(-1).arguments, [{
+    ...publicBase, name: { $regex: 'Buffet \\(A\\)\\+', $options: 'i' }, pricePerPerson: { $gte: 0, $lte: 500 },
   }]);
+  assert.deepEqual(count.mock.calls.at(-1).arguments, find.mock.calls.at(-1).arguments);
+  assert.deepEqual(queryMethods.sort.mock.calls.at(-1).arguments, [{ pricePerPerson: -1, _id: 1 }]);
+  assert.deepEqual(queryMethods.skip.mock.calls.at(-1).arguments, [3]);
+  assert.deepEqual(queryMethods.limit.mock.calls.at(-1).arguments, [3]);
+  assert.equal((await request('GET', '/packages?sort=priceAsc')).status, 200);
+  assert.deepEqual(queryMethods.sort.mock.calls.at(-1).arguments, [{ pricePerPerson: 1, _id: 1 }]);
+  const missingCategory = await request('GET', `/packages?categoryId=${packageId}`);
+  assert.deepEqual((await missingCategory.json()).data, []);
+
+  const publicFindCalls = find.mock.callCount();
+  for (const invalid of [
+    'search=a&search=b', `search=${'a'.repeat(101)}`, 'categoryId=invalid', 'minPrice=-1', 'maxPrice=1.5',
+    'minPrice=500&maxPrice=100', 'sort=cheap', 'page=0', 'limit=0', 'limit=101', 'page=9007199254740991&limit=12',
+  ]) {
+    assert.equal((await request('GET', `/packages?${invalid}`)).status, 400, invalid);
+  }
+  assert.equal(find.mock.callCount(), publicFindCalls);
 
   assert.equal((await request('PATCH', path, other, { name: 'Other manager edit' })).status, 404);
   assert.deepEqual(update.mock.calls.at(-1).arguments[0], { _id: packageId, managerId: other.user.id });

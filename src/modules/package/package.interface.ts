@@ -25,4 +25,14 @@ export type PackageInput = Pick<IPackage, 'name' | 'description' | 'image' | 'pr
 
 export type PackageUpdate = Partial<PackageInput>;
 
+export type PackageListQuery = {
+  search?: string;
+  categoryId?: string;
+  minPrice?: number;
+  maxPrice?: number;
+  sort?: 'priceAsc' | 'priceDesc';
+  page: number;
+  limit: number;
+};
+
 export type PackageActor = { id: string; role: 'ADMIN' | 'MANAGER' };

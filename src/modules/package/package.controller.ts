@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express';
 import sendResponse from '../../utils/sendResponse.js';
-import type { PackageActor, PackageInput, PackageUpdate } from './package.interface.js';
+import type { PackageActor, PackageInput, PackageListQuery, PackageUpdate } from './package.interface.js';
 import type { createPackageService } from './package.service.js';
 
 export function createPackageController(service: ReturnType<typeof createPackageService>) {
@@ -12,7 +12,8 @@ export function createPackageController(service: ReturnType<typeof createPackage
     },
 
     async listPublic(_req: Request, res: Response) {
-      sendResponse(res, 200, 'Packages listed', await service.listPublic());
+      const { packages, meta } = await service.listPublic(res.locals.validated as PackageListQuery);
+      sendResponse(res, 200, 'Packages listed', packages, meta);
     },
 
     async lookupPublic(_req: Request, res: Response) {

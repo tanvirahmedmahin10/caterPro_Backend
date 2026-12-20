@@ -19,7 +19,8 @@ Business prefix /api/v1. All paths below are relative except Better Auth. Public
 | POST /categories | Implemented. A only. Requires `name`, `description`, and an HTTP(S) `image` URL. `isActive` defaults to true |
 | PATCH /categories/:id | Implemented. A only. Accepts a nonempty subset of `name`, `description`, `image`, and `isActive` |
 | DELETE /categories/:id | Implemented. A only. Deletes an unreferenced category. Returns 409 when a package uses the category |
-| GET /packages, GET /packages/:id | Implemented. Public packages must be visible and available, with an active category and active manager |
+| GET /packages | Implemented. Public packages must be visible and available, with an active category and active manager. Supports name search, category and price filters, price ordering, and pagination |
+| GET /packages/:id | Implemented. Applies the same public eligibility rules |
 | GET /management/packages, GET /management/packages/:id | Implemented. M retrieves own packages, A all. Includes hidden and unavailable packages |
 | POST /packages | Implemented. M only. Assigns `managerId` from the verified session and validates the active category and embedded menu |
 | PATCH /packages/:id | Implemented. M own or A any. M controls `isAvailable`. A controls `isVisible` and `isFeatured`. Ownership is immutable |
@@ -38,7 +39,9 @@ Business prefix /api/v1. All paths below are relative except Better Auth. Public
 
 ## Query and response rules
 
-Future GET /packages filters include search, categoryId, minPrice, maxPrice, sort (priceAsc or priceDesc), page and limit. Apply filters before count and page, break price ties by _id. Category pagination defaults to page 1 and limit 12, with maximum limit 100. Reject invalid IDs, dates, ranges, sort keys and unexpected body fields.
+Public package and category pagination default to page 1 and limit 12, with maximum limit 100. Reject invalid IDs, dates, ranges, sort keys and unexpected body fields.
+
+GET /packages accepts optional `search` (case-insensitive substring of the package name), `categoryId`, inclusive `minPrice` and `maxPrice` (nonnegative integers in the same minor units as `pricePerPerson`), and `sort=priceAsc` or `sort=priceDesc`. Pagination uses `page` and `limit`. Without a price sort, results are ordered by `_id` ascending. Equal prices are also ordered by `_id` ascending. The response keeps the package array in `data` and reports `meta.page`, `meta.limit`, `meta.total`, and `meta.totalPages`. The total counts public packages matching all filters before pagination.
 
 ### Category requests in Postman
 
@@ -86,7 +89,16 @@ Send `POST {{baseUrl}}/api/v1/packages` as a manager with `Content-Type: applica
 | PATCH | `/packages/{{packageId}}` | Admin with `{"isVisible":false,"isFeatured":true}` |
 | DELETE | `/packages/{{packageId}}` | Owning manager or admin |
 
-List endpoints return arrays in `data`. Out-of-scope manager access to a package ID returns 404. Role restrictions return 403. Invalid bodies or assigning an inactive category return 400.
+List endpoints return arrays in `data`. The public list also returns pagination in `meta`. Out-of-scope manager access to a package ID returns 404. Role restrictions return 403. Invalid bodies or assigning an inactive category return 400.
+
+Public search examples in Postman use no authorization header.
+
+| URL after `{{baseUrl}}/api/v1` | What it tests |
+| --- | --- |
+| `/packages?search=buffet` | Case-insensitive name search |
+| `/packages?categoryId={{categoryId}}&minPrice=30000&maxPrice=80000&sort=priceAsc&page=1&limit=6` | Category and price range together, cheapest first |
+| `/packages?search=wedding&sort=priceDesc&page=2&limit=6` | Search with price descending and a second page |
+| `/packages?minPrice=80000&maxPrice=30000` | Inverted range returns 400 |
 
 Business success returns {success, message, data, meta?} with {page, limit, total, totalPages} for lists. Use 200 reads/updates, 201 creation, 204 empty deletion. Errors return {success:false, message, errors?} with safe field messages. Use 400 invalid input, 401 invalid identity, 403 forbidden role, 404 missing or inaccessible resource, 409 state or uniqueness conflict, 502 upstream failure and 500 unexpected failure. Native auth and gateway acknowledgements retain provider formats.
 
