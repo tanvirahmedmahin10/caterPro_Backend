@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express';
 import sendResponse from '../../utils/sendResponse.js';
-import type { PackageActor, PackageInput, PackageListQuery, PackageUpdate } from './package.interface.js';
+import type { ManagedPackageQuery, PackageActor, PackageInput, PackageListQuery, PackageUpdate } from './package.interface.js';
 import type { createPackageService } from './package.service.js';
 
 export function createPackageController(service: ReturnType<typeof createPackageService>) {
@@ -22,7 +22,9 @@ export function createPackageController(service: ReturnType<typeof createPackage
     },
 
     async listManaged(_req: Request, res: Response) {
-      sendResponse(res, 200, 'Packages listed', await service.listManaged(res.locals.user as PackageActor));
+      const actor = res.locals.user as PackageActor;
+      const filters = res.locals.validated as ManagedPackageQuery;
+      sendResponse(res, 200, 'Packages listed', await service.listManaged(actor, filters));
     },
 
     async lookupManaged(_req: Request, res: Response) {

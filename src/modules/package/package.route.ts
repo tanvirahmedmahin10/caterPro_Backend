@@ -4,7 +4,7 @@ import type { createAuth } from '../auth/auth.config.js';
 import { requireRole, requireUser } from '../auth/auth.middleware.js';
 import { createPackageController } from './package.controller.js';
 import { createPackageService } from './package.service.js';
-import { packageCreate, packageId, packageList, packagePatch } from './package.validation.js';
+import { managedPackageList, packageCreate, packageId, packageList, packagePatch } from './package.validation.js';
 
 const noStore: RequestHandler = (_req, res, next) => {
   res.set('Cache-Control', 'no-store');
@@ -26,7 +26,7 @@ export function createPackageRoutes(auth: ReturnType<typeof createAuth>) {
   catalog.delete('/:id', verifyUser, staff, validateRequest(packageId), controller.remove);
 
   management.use(noStore, verifyUser, staff);
-  management.get('/', controller.listManaged);
+  management.get('/', validateRequest(managedPackageList), controller.listManaged);
   management.get('/:id', validateRequest(packageId), controller.lookupManaged);
   return { catalog, management };
 }

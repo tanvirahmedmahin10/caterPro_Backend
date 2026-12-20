@@ -109,10 +109,23 @@ function parseQueryInteger(value: unknown): number | null {
   return Number.isSafeInteger(number) ? number : null;
 }
 
-export function packageList({ query }: Pick<Request, 'query'>): PackageListQuery | null {
-  const { search, categoryId, sort } = query;
+function parseSearch({ search, categoryId }: Request['query']) {
   if (search !== undefined && (typeof search !== 'string' || search.trim().length > packageTextLimits.name)) return null;
   if (categoryId !== undefined && (typeof categoryId !== 'string' || !mongoose.isObjectIdOrHexString(categoryId))) return null;
+  return { search: search?.trim(), categoryId };
+}
+
+export function managedPackageList({ query }: Pick<Request, 'query'>) {
+  const filters = parseSearch(query);
+  const { isVisible } = query;
+  if (!filters || (isVisible !== undefined && isVisible !== 'true' && isVisible !== 'false')) return null;
+  return { ...filters, isVisible: isVisible === undefined ? undefined : isVisible === 'true' };
+}
+
+export function packageList({ query }: Pick<Request, 'query'>): PackageListQuery | null {
+  const filters = parseSearch(query);
+  const { sort } = query;
+  if (!filters) return null;
   if (sort !== undefined && sort !== 'priceAsc' && sort !== 'priceDesc') return null;
 
   const minPrice = query.minPrice === undefined ? undefined : parseQueryInteger(query.minPrice);
@@ -125,5 +138,5 @@ export function packageList({ query }: Pick<Request, 'query'>): PackageListQuery
   if (page === null || page < 1 || limit === null || limit < 1 || limit > 100) return null;
   if (!Number.isSafeInteger((page - 1) * limit)) return null;
 
-  return { search: search?.trim(), categoryId, minPrice, maxPrice, sort, page, limit };
+  return { ...filters, minPrice, maxPrice, sort, page, limit };
 }

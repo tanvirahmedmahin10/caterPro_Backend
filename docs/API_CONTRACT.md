@@ -91,6 +91,8 @@ Send `POST {{baseUrl}}/api/v1/packages` as a manager with `Content-Type: applica
 
 List endpoints return arrays in `data`. The public list also returns pagination in `meta`. Out-of-scope manager access to a package ID returns 404. Role restrictions return 403. Invalid bodies or assigning an inactive category return 400.
 
+The management list also accepts optional `search` (case-insensitive package name), `categoryId`, and `isVisible` (`true` or `false`). Combine them as needed, for example `/management/packages?search=buffet&categoryId={{categoryId}}&isVisible=false`. Filters apply within the caller's existing package scope.
+
 Public search examples in Postman use no authorization header.
 
 | URL after `{{baseUrl}}/api/v1` | What it tests |

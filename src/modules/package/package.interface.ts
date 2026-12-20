@@ -25,9 +25,14 @@ export type PackageInput = Pick<IPackage, 'name' | 'description' | 'image' | 'pr
 
 export type PackageUpdate = Partial<PackageInput>;
 
-export type PackageListQuery = {
+export type PackageSearch = {
   search?: string;
   categoryId?: string;
+};
+
+export type ManagedPackageQuery = PackageSearch & { isVisible?: boolean };
+
+export type PackageListQuery = PackageSearch & {
   minPrice?: number;
   maxPrice?: number;
   sort?: 'priceAsc' | 'priceDesc';

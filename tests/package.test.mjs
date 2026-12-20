@@ -67,7 +67,7 @@ test('package requests validate embedded data and enforce roles and ownership', 
   const create = t.mock.method(Package, 'create', async (fields) => ({ _id: packageId, ...fields }));
   const row = { _id: packageId, managerId: owner.user.id };
   const matchesOwner = (filter) => !filter.managerId || filter.managerId === owner.user.id || filter.managerId.$in?.includes(owner.user.id);
-  const matchingRows = (filter) => matchesOwner(filter) && filter.categoryId?.$in.length !== 0 ? [row] : [];
+  const matchingRows = (filter) => matchesOwner(filter) && filter.categoryId?.$in?.length !== 0 ? [row] : [];
   const queryMethods = {
     sort: t.mock.fn(function () { return this; }),
     skip: t.mock.fn(function () { return this; }),
@@ -106,6 +106,18 @@ test('package requests validate embedded data and enforce roles and ownership', 
   assert.equal((await request('GET', '/management/packages', customer)).status, 403);
   assert.deepEqual((await (await request('GET', '/management/packages', owner)).json()).data, [row]);
   assert.deepEqual(find.mock.calls.at(-1).arguments, [{ managerId: owner.user.id }]);
+  assert.equal((await request('GET', '/management/packages', admin)).status, 200);
+  assert.deepEqual(find.mock.calls.at(-1).arguments, [{}]);
+  const managedQuery = new URLSearchParams({ search: ' Buffet (A)+ ', categoryId, isVisible: 'false' });
+  const managedPath = `/management/packages?${managedQuery}`;
+  const managedFilter = { name: { $regex: 'Buffet \\(A\\)\\+', $options: 'i' }, categoryId, isVisible: false };
+  assert.deepEqual((await (await request('GET', managedPath, admin)).json()).data, [row]);
+  assert.deepEqual(find.mock.calls.at(-1).arguments, [managedFilter]);
+  assert.deepEqual((await (await request('GET', managedPath, other)).json()).data, []);
+  assert.deepEqual(find.mock.calls.at(-1).arguments, [{ ...managedFilter, managerId: other.user.id }]);
+  for (const invalid of ['categoryId=invalid', 'search=a&search=b', 'isVisible=hidden', 'isVisible=true&isVisible=false']) {
+    assert.equal((await request('GET', `/management/packages?${invalid}`, admin)).status, 400, invalid);
+  }
   assert.equal((await request('GET', `/management${path}`, other)).status, 404);
   assert.equal((await request('GET', `/management${path}`, admin)).status, 200);
   assert.equal((await request('GET', '/packages/not-an-id')).status, 400);

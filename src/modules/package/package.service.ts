@@ -3,11 +3,17 @@ import AppError from '../../errors/AppError.js';
 import type { createAuth } from '../auth/auth.config.js';
 import { Category } from '../category/category.model.js';
 import { categoryService } from '../category/category.service.js';
-import type { IPackage, PackageActor, PackageInput, PackageListQuery, PackageUpdate } from './package.interface.js';
+import type { IPackage, ManagedPackageQuery, PackageActor, PackageInput, PackageListQuery, PackageUpdate } from './package.interface.js';
 import { Package } from './package.model.js';
 
 function managedBy(actor: PackageActor) {
   return actor.role === 'MANAGER' ? { managerId: actor.id } : {};
+}
+
+function nameSearch(search: string) {
+  // Treat punctuation in a package name as literal text.
+  const escapedSearch = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return { $regex: escapedSearch, $options: 'i' };
 }
 
 function checkPublicationFields(actor: PackageActor, changes: PackageUpdate): void {
@@ -46,11 +52,7 @@ export function createPackageService(auth: ReturnType<typeof createAuth>) {
 
     async listPublic({ search, categoryId, minPrice, maxPrice, sort, page, limit }: PackageListQuery) {
       const filter: QueryFilter<IPackage> = await publicPackages(categoryId);
-      if (search) {
-        // Treat punctuation in a package name as literal text.
-        const escapedSearch = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        filter.name = { $regex: escapedSearch, $options: 'i' };
-      }
+      if (search) filter.name = nameSearch(search);
 
       if (minPrice !== undefined || maxPrice !== undefined) {
         filter.pricePerPerson = {
@@ -76,8 +78,12 @@ export function createPackageService(auth: ReturnType<typeof createAuth>) {
       return found;
     },
 
-    listManaged(actor: PackageActor) {
-      return Package.find(managedBy(actor)).lean();
+    listManaged(actor: PackageActor, { search, categoryId, isVisible }: ManagedPackageQuery) {
+      const filter: QueryFilter<IPackage> = managedBy(actor);
+      if (search) filter.name = nameSearch(search);
+      if (categoryId) filter.categoryId = categoryId;
+      if (isVisible !== undefined) filter.isVisible = isVisible;
+      return Package.find(filter).lean();
     },
 
     async lookupManaged(actor: PackageActor, id: string) {
