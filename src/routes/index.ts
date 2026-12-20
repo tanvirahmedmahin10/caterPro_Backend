@@ -4,12 +4,18 @@ import { HealthRoutes } from '../modules/health/health.route.js';
 import type { createAuth } from '../modules/auth/auth.config.js';
 import { createUserRoleRoutes } from '../modules/user-role/user-role.route.js';
 import { createCategoryRoutes } from '../modules/category/category.route.js';
+import { createPackageRoutes } from '../modules/package/package.route.js';
 
 export default function createRoutes(auth?: ReturnType<typeof createAuth>) {
   const router = Router();
   router.use('/health', HealthRoutes);
   router.use('/bookings', BookingRoutes);
   router.use('/categories', createCategoryRoutes(auth));
-  if (auth) router.use('/users', createUserRoleRoutes(auth));
+  if (auth) {
+    router.use('/users', createUserRoleRoutes(auth));
+    const packages = createPackageRoutes(auth);
+    router.use('/packages', packages.catalog);
+    router.use('/management/packages', packages.management);
+  }
   return router;
 }

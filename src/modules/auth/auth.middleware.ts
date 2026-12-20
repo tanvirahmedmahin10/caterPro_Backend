@@ -13,10 +13,13 @@ export function assertActiveUser(user: AuthLocals['user']): void {
   if (user.active === false) throw new AppError(403, 'This account is deactivated');
 }
 
-export function requireRole(role: UserRole): AuthGuard {
+export function requireRole(role: UserRole, ...otherRoles: UserRole[]): AuthGuard {
+  const allowedRoles = [role, ...otherRoles];
   return (_req, res, next) => {
     if (!res.locals.user) throw new AppError(401, 'Sign in to continue');
-    if (res.locals.user.role !== role) throw new AppError(403, 'Access denied for this role');
+    if (!allowedRoles.some((allowed) => res.locals.user.role === allowed)) {
+      throw new AppError(403, 'Access denied for this role');
+    }
     next();
   };
 }

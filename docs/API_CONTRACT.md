@@ -19,11 +19,11 @@ Business prefix /api/v1. All paths below are relative except Better Auth. Public
 | POST /categories | Implemented. A only. Requires `name`, `description`, and an HTTP(S) `image` URL. `isActive` defaults to true |
 | PATCH /categories/:id | Implemented. A only. Accepts a nonempty subset of `name`, `description`, `image`, and `isActive` |
 | DELETE /categories/:id | Implemented. A only. Deletes an unreferenced category. Returns 409 when a package uses the category |
-| GET /packages, GET /packages/:id | Public available, visible, active-manager packages with menu and public business information |
-| GET /management/packages, GET /management/packages/:id | M own including unavailable, A all with manager and visibility filters |
-| POST /packages | M, derive manager and validate embedded menu |
-| PATCH, DELETE /packages/:id | M own or A moderation, preserve booking history, forbid ownership changes |
-| PATCH /packages/:id/visibility | A only |
+| GET /packages, GET /packages/:id | Implemented. Public packages must be visible and available, with an active category and active manager |
+| GET /management/packages, GET /management/packages/:id | Implemented. M retrieves own packages, A all. Includes hidden and unavailable packages |
+| POST /packages | Implemented. M only. Assigns `managerId` from the verified session and validates the active category and embedded menu |
+| PATCH /packages/:id | Implemented. M own or A any. M controls `isAvailable`. A controls `isVisible` and `isFeatured`. Ownership is immutable |
+| DELETE /packages/:id | Implemented. M own or A any. Returns 200 and preserves booking snapshots |
 | POST /bookings | C, accept only packageId, eventName, eventType, eventDate, eventLocation, guestCount, contactNumber and optional specialInstructions |
 | GET /bookings, GET /bookings/:id | C own, M captured manager, A all. Filters by bookingStatus, paymentStatus, eventDate, awaitingPayment, A also managerId and customerName |
 | PATCH /bookings/:id/status | C own pending cancellation or M associated booking transitions below. Only target status and matching reason |
@@ -38,7 +38,7 @@ Business prefix /api/v1. All paths below are relative except Better Auth. Public
 
 ## Query and response rules
 
-GET /packages accepts search, categoryId, minPrice, maxPrice, sort (priceAsc or priceDesc), page and limit. Apply filters before count and page, break price ties by _id. Proposed featured=true uses eligible popular packages. Paginate collection endpoints with positive page and limit (defaults 1 and 12, maximum 100 for categories). Reject invalid IDs, dates, ranges, sort keys and unexpected body fields.
+Future GET /packages filters include search, categoryId, minPrice, maxPrice, sort (priceAsc or priceDesc), page and limit. Apply filters before count and page, break price ties by _id. Category pagination defaults to page 1 and limit 12, with maximum limit 100. Reject invalid IDs, dates, ranges, sort keys and unexpected body fields.
 
 ### Category requests in Postman
 
@@ -54,6 +54,39 @@ Set `baseUrl` to `http://localhost:8000`. For admin requests, send `POST {{baseU
 | DELETE | `{{baseUrl}}/api/v1/categories/{{categoryId}}` | |
 
 Set `categoryId` from `data._id` in the create response. List responses contain `data.categories`, `data.total`, `data.page`, and `data.limit`. A duplicate name returns 409, even if the capitalization differs. Public lookups return 404 after deactivation. Admins can still read those records with `includeInactive=true` on either GET route.
+
+### Package requests in Postman
+
+Use the sign-in and `/api/auth/token` flow above for manager and admin requests. The bearer token must match its session cookie. Replace `categoryId` below with an active category ID and save the create response's `data._id` as `packageId`.
+
+Send `POST {{baseUrl}}/api/v1/packages` as a manager with `Content-Type: application/json`.
+
+```json
+{
+  "name": "Evening Buffet",
+  "description": "Buffet dinner service for private events.",
+  "categoryId": "507f1f77bcf86cd799439011",
+  "image": "https://example.com/buffet.jpg",
+  "pricePerPerson": 50000,
+  "minimumGuestCount": 25,
+  "menuItems": [
+    { "name": "Vegetable pilaf", "description": "Rice with seasonal vegetables", "category": "Main" }
+  ],
+  "additionalInformation": "Includes buffet serving equipment."
+}
+```
+
+| Method | URL after `{{baseUrl}}/api/v1` | Credentials and body |
+| --- | --- | --- |
+| GET | `/packages` | Public |
+| GET | `/packages/{{packageId}}` | Public |
+| GET | `/management/packages` | Manager or admin |
+| GET | `/management/packages/{{packageId}}` | Owning manager or admin |
+| PATCH | `/packages/{{packageId}}` | Owning manager with `{"isAvailable":false}` |
+| PATCH | `/packages/{{packageId}}` | Admin with `{"isVisible":false,"isFeatured":true}` |
+| DELETE | `/packages/{{packageId}}` | Owning manager or admin |
+
+List endpoints return arrays in `data`. Out-of-scope manager access to a package ID returns 404. Role restrictions return 403. Invalid bodies or assigning an inactive category return 400.
 
 Business success returns {success, message, data, meta?} with {page, limit, total, totalPages} for lists. Use 200 reads/updates, 201 creation, 204 empty deletion. Errors return {success:false, message, errors?} with safe field messages. Use 400 invalid input, 401 invalid identity, 403 forbidden role, 404 missing or inaccessible resource, 409 state or uniqueness conflict, 502 upstream failure and 500 unexpected failure. Native auth and gateway acknowledgements retain provider formats.
 

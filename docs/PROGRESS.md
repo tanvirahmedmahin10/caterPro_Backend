@@ -10,6 +10,7 @@ Express validates settings at startup, restricts CORS to the configured client a
 - Role and activity checks protect the backend auth access endpoints. The first admin can be initialized from the backend terminal. Sign-in resolves the role on the server and opens the corresponding dashboard.
 - Admins can use separate manager and customer directories to list accounts, search, inspect details, and change roles. They can also create managers and change manager activity. Deactivation revokes manager sessions and blocks sign-in.
 - The Category API exposes active categories publicly and allows authenticated admins to create, update, delete, and retrieve inactive categories. Category names are unique regardless of capitalization, and referenced categories cannot be deleted.
+- The Package API supports owner-scoped manager CRUD, admin moderation, and public reads filtered by publication and account/category activity. Package deletion leaves booking snapshots intact. Advanced search and pagination are pending.
 
 ## Conflicts and approval register
 
@@ -20,7 +21,7 @@ Express validates settings at startup, restricts CORS to the configured client a
 | Manager onboarding (pp. 2, 5, 15) | Partner CTA leads to Contact. Admin creates a manager or assigns Manager to an existing customer. Bootstrap first admin via controlled one-time operator action. Decide how future bookings and active events will be handled when roles change |
 | Availability | Propose Asia/Dhaka, future calendar dates, package toggle plus manager review for scheduling. Confirm lead time, same-day capacity, unavailable dates and whether progress requires event date |
 | Profile and package content | Confirm required registration fields, business publication minimums, single image URL vs gallery/uploads, additional information in snapshot, event name/phone and mandatory rejection/cancellation reasons |
-| Catalog | Block deletion of referenced categories. Keep historical snapshots after package deletion. Rank featured and popular packages by completed count with recent eligible fallback for featured. Confirm category ranking |
+| Catalog | Block deletion of referenced categories and keep historical snapshots after package deletion. Admins can set featured status. Popularity and category ranking are pending |
 | Money | Choose SSLCommerz or Stripe and merchant currency. Propose BDT minor units after checking existing data. Confirm refund source, whether refunds reopen payment, revenue netting and month boundaries. No manual refund UI proposed |
 | Reviews (p. 3) | Example places review after payment, brief says completed. Propose one text review per owned completed booking regardless of payment, with explicit permission before public testimonial use |
 | Notifications and issues | Use dashboard history plus refresh and toasts, no inbox. Define who reports fraud, permitted admin interventions and audit trail before adding issue fields or actions |
