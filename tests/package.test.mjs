@@ -150,6 +150,10 @@ test('package requests validate embedded data and enforce roles and ownership', 
   assert.deepEqual(queryMethods.limit.mock.calls.at(-1).arguments, [3]);
   assert.equal((await request('GET', '/packages?sort=priceAsc')).status, 200);
   assert.deepEqual(queryMethods.sort.mock.calls.at(-1).arguments, [{ pricePerPerson: 1, _id: 1 }]);
+  assert.equal((await request('GET', '/packages?sort=newest&limit=6')).status, 200);
+  assert.deepEqual(find.mock.calls.at(-1).arguments, [publicBase]);
+  assert.deepEqual(queryMethods.sort.mock.calls.at(-1).arguments, [{ _id: -1 }]);
+  assert.deepEqual(queryMethods.limit.mock.calls.at(-1).arguments, [6]);
   const missingCategory = await request('GET', `/packages?categoryId=${packageId}`);
   assert.deepEqual((await missingCategory.json()).data, []);
 

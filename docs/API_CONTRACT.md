@@ -41,7 +41,7 @@ Business prefix /api/v1. All paths below are relative except Better Auth. Public
 
 Public package and category pagination default to page 1 and limit 12, with maximum limit 100. Reject invalid IDs, dates, ranges, sort keys and unexpected body fields.
 
-GET /packages accepts optional `search` (case-insensitive substring of the package name), `categoryId`, inclusive `minPrice` and `maxPrice` (nonnegative integers in the same minor units as `pricePerPerson`), and `sort=priceAsc` or `sort=priceDesc`. Pagination uses `page` and `limit`. Without a price sort, results are ordered by `_id` ascending. Equal prices are also ordered by `_id` ascending. The response keeps the package array in `data` and reports `meta.page`, `meta.limit`, `meta.total`, and `meta.totalPages`. The total counts public packages matching all filters before pagination.
+GET /packages accepts optional `search` (case-insensitive substring of the package name), `categoryId`, inclusive `minPrice` and `maxPrice` (nonnegative integers in the same minor units as `pricePerPerson`), and `sort=priceAsc`, `sort=priceDesc`, or `sort=newest`. Pagination uses `page` and `limit`. The default order is `_id` ascending. The homepage uses `sort=newest&limit=6` for descending ObjectId order, which includes directly imported packages without timestamps. Equal prices are also ordered by `_id` ascending. The response keeps the package array in `data` and reports `meta.page`, `meta.limit`, `meta.total`, and `meta.totalPages`. The total counts public packages matching all filters before pagination.
 
 ### Category requests in Postman
 

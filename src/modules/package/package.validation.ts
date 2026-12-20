@@ -126,7 +126,7 @@ export function packageList({ query }: Pick<Request, 'query'>): PackageListQuery
   const filters = parseSearch(query);
   const { sort } = query;
   if (!filters) return null;
-  if (sort !== undefined && sort !== 'priceAsc' && sort !== 'priceDesc') return null;
+  if (sort !== undefined && sort !== 'priceAsc' && sort !== 'priceDesc' && sort !== 'newest') return null;
 
   const minPrice = query.minPrice === undefined ? undefined : parseQueryInteger(query.minPrice);
   const maxPrice = query.maxPrice === undefined ? undefined : parseQueryInteger(query.maxPrice);

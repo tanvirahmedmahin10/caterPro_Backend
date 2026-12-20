@@ -61,9 +61,13 @@ export function createPackageService(auth: ReturnType<typeof createAuth>) {
         };
       }
 
-      const order: Record<string, SortOrder> = sort
-        ? { pricePerPerson: sort === 'priceAsc' ? 1 : -1, _id: 1 }
-        : { _id: 1 };
+      const orders: Record<string, Record<string, SortOrder>> = {
+        priceAsc: { pricePerPerson: 1, _id: 1 },
+        priceDesc: { pricePerPerson: -1, _id: 1 },
+        newest: { _id: -1 },
+        default: { _id: 1 },
+      };
+      const order = orders[sort ?? 'default'];
 
       const [packages, total] = await Promise.all([
         Package.find(filter).sort(order).skip((page - 1) * limit).limit(limit).lean(),
