@@ -25,6 +25,11 @@ export function createAuth(database: BetterAuthOptions['database']) {
     user: {
       additionalFields: {
         phoneNumber: { type: 'string', required: false },
+        businessName: { type: 'string', required: false, input: false },
+        businessDescription: { type: 'string', required: false, input: false },
+        businessAddress: { type: 'string', required: false, input: false },
+        businessImage: { type: 'string', required: false, input: false },
+        businessPhone: { type: 'string', required: false, input: false },
         role: {
           type: [...userRoles],
           required: true,

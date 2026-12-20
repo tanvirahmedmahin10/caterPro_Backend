@@ -121,7 +121,10 @@ test('package requests validate embedded data and enforce roles and ownership', 
   assert.equal((await request('GET', `/management${path}`, other)).status, 404);
   assert.equal((await request('GET', `/management${path}`, admin)).status, 200);
   assert.equal((await request('GET', '/packages/not-an-id')).status, 400);
-  assert.equal((await request('GET', path)).status, 200);
+  owner.user.businessName = 'Fresh Table Catering';
+  const detail = await request('GET', path);
+  assert.equal(detail.status, 200);
+  assert.deepEqual((await detail.json()).data.manager, { name: 'owner', businessName: 'Fresh Table Catering' });
   const publicBase = {
     isAvailable: true, isVisible: true,
     managerId: { $in: [owner.user.id, other.user.id] }, categoryId: { $in: [categoryId] },
@@ -172,5 +175,6 @@ test('package requests validate embedded data and enforce roles and ownership', 
 
   owner.user.active = false;
   assert.deepEqual((await (await request('GET', '/packages')).json()).data, []);
+  assert.equal((await request('GET', path)).status, 404);
   assert.equal((await request('GET', '/management/packages', owner)).status, 403);
 });

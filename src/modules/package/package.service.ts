@@ -75,7 +75,26 @@ export function createPackageService(auth: ReturnType<typeof createAuth>) {
     async lookupPublic(id: string) {
       const found = await Package.findOne({ _id: id, ...await publicPackages() }).lean();
       if (!found) throw new AppError(404, 'Package not found');
-      return found;
+      const { adapter } = await auth.$context;
+      const manager = await adapter.findOne<{
+        name: string;
+        businessName?: string;
+        businessDescription?: string;
+        businessAddress?: string;
+        businessImage?: string;
+        businessPhone?: string;
+      }>({
+        model: 'user',
+        where: [
+          { field: 'id', value: found.managerId },
+          { field: 'role', value: 'MANAGER' },
+          { field: 'active', operator: 'ne', value: false },
+        ],
+        select: ['name', 'businessName', 'businessDescription', 'businessAddress', 'businessImage', 'businessPhone'],
+      });
+      if (!manager) throw new AppError(404, 'Package not found');
+      const { name, businessName, businessDescription, businessAddress, businessImage, businessPhone } = manager;
+      return { ...found, manager: { name, businessName, businessDescription, businessAddress, businessImage, businessPhone } };
     },
 
     listManaged(actor: PackageActor, { search, categoryId, isVisible }: ManagedPackageQuery) {

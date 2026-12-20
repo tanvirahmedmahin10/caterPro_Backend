@@ -93,6 +93,8 @@ List endpoints return arrays in `data`. The public list also returns pagination 
 
 The management list also accepts optional `search` (case-insensitive package name), `categoryId`, and `isVisible` (`true` or `false`). Combine them as needed, for example `/management/packages?search=buffet&categoryId={{categoryId}}&isVisible=false`. Filters apply within the caller's existing package scope.
 
+Public package details include `manager.name` and any saved `businessName`, `businessDescription`, `businessAddress`, `businessImage`, and `businessPhone` under `manager`. Personal contact fields are excluded.
+
 Public search examples in Postman use no authorization header.
 
 | URL after `{{baseUrl}}/api/v1` | What it tests |
