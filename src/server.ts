@@ -6,6 +6,7 @@ import { createAuth } from './modules/auth/auth.config.js';
 import { Booking } from './modules/booking/booking.model.js';
 import { Category } from './modules/category/category.model.js';
 import { Payment } from './modules/payment/payment.model.js';
+import { Review } from './modules/review/review.model.js';
 import env from './config/env.js';
 import connectDB from './config/db.js';
 
@@ -40,7 +41,7 @@ const startServer = async (): Promise<void> => {
     const db = mongoose.connection.db;
     if (!db) throw new Error('MongoDB database unavailable');
     const topology = await db.command({ hello: 1 });
-    await Promise.all([Category.init(), Booking.init(), Payment.init()]);
+    await Promise.all([Category.init(), Booking.init(), Payment.init(), Review.init()]);
     if (stopping) return;
     const client = topology.setName || topology.msg === 'isdbgrid'
       ? mongoose.connection.getClient()

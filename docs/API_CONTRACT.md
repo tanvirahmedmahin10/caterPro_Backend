@@ -33,8 +33,8 @@ Business prefix /api/v1. All paths below are relative except Better Auth. Public
 | POST /bookings/:id/payments | Implemented. C own completed, unpaid booking. Reserve or reuse an SSLCommerz sandbox checkout and return `data.checkoutUrl`. No amount input |
 | POST /payments/sslcommerz/{success,fail,cancel,ipn} | SSLCommerz form callbacks. Successful notifications require independent server verification before settlement |
 | GET /payments, GET /payments/:id | C own, M related booking, A all. Filter status and booking. Show method, amount, transaction ID, status and permitted party information |
-| POST /bookings/:id/reviews | C own completed service, text only, payment gate pending |
-| GET /reviews | Public safe testimonials only if approved for display |
+| POST /bookings/:id/reviews | Implemented. C own completed and paid booking. One review per booking |
+| GET /reviews | Implemented. Latest six published testimonials. Public |
 | GET /analytics/overview | C self, M own, A platform. Return applicable metrics and series in [requirements](REQUIREMENTS.md) |
 | POST /assistant/messages | Proposed C only, bounded message and event preferences, return verified package IDs and explanation or no match |
 
@@ -160,6 +160,12 @@ For a completed unpaid booking, send `POST /api/v1/bookings/{{bookingMongoId}}/p
 For a successful browser return or IPN, the server looks up the saved transaction and uses the SSLCommerz Order Validation API to verify the status, validation ID, transaction ID, amount, BDT currency and low risk. It sets the payment and completed booking to `PAID` in one MongoDB transaction, which requires a replica set or sharded cluster. Repeated verified notifications are safe. Set `SSLCOMMERZ_IPN_URL` to the API’s publicly reachable `/api/v1/payments/sslcommerz/ipn` for server-to-server notifications.
 
 Browser returns redirect to `/payments/success` after verification and settlement, `/payments/pending` if verification is unconfirmed, or `/payments/failed` or `/payments/cancelled` for the corresponding outcome. Failed, cancelled and unverified notifications leave the saved payment state unchanged. My Bookings shows the status returned by the Booking API.
+
+## Customer reviews
+
+Send `POST /api/v1/bookings/{{bookingMongoId}}/reviews` with the customer's session cookie and bearer token and `{"rating":5,"comment":"Great service!"}`. Ratings are whole numbers from 1 to 5 and comments must contain 1–1000 characters after trimming. Publishing makes the name, profile image, rating and comment public. The backend reads customer and package information from the session and booking. A completed and paid booking accepts one review. A duplicate or ineligible submission returns 409. Customer booking lists include `hasReview`.
+
+`GET /api/v1/reviews` returns up to six reviews, newest first, with only the review ID, customer name, optional profile image, rating and comment.
 
 ## State and financial invariants
 

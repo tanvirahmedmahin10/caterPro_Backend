@@ -4,6 +4,8 @@ import validateRequest from '../../middlewares/validateRequest.js';
 import type { createAuth } from '../auth/auth.config.js';
 import { requireRole, requireUser } from '../auth/auth.middleware.js';
 import { startCheckout } from '../payment/payment.controller.js';
+import { submitReview } from '../review/review.controller.js';
+import { reviewCreate } from '../review/review.validation.js';
 import { createBookingController } from './booking.controller.js';
 import { createBookingService } from './booking.service.js';
 import { adminBookingFilters, bookingCreate, bookingIssueUpdate, bookingLookup, bookingStatusUpdate } from './booking.validation.js';
@@ -26,6 +28,7 @@ export function createBookingRoutes(auth?: ReturnType<typeof createAuth>) {
 
   router.post('/', requireRole('CUSTOMER'), validateRequest(bookingCreate), controller.createBooking);
   router.post('/:id/payments', requireRole('CUSTOMER'), validateRequest(bookingLookup), startCheckout);
+  router.post('/:id/reviews', requireRole('CUSTOMER'), validateRequest(reviewCreate), submitReview);
   router.get('/', readers, (req, res, next) => {
     if (res.locals.user.role === 'ADMIN') return validateAdminFilters(req, res, next);
     return next();

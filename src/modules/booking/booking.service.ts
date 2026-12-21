@@ -2,6 +2,7 @@ import { Types, type QueryFilter } from 'mongoose';
 import AppError from '../../errors/AppError.js';
 import type { createAuth } from '../auth/auth.config.js';
 import { createPackageService } from '../package/package.service.js';
+import { reviewedBookingIds } from '../review/review.service.js';
 import type {
   AdminBookingFilters, BookingActor, BookingInput, BookingIssueChange, BookingStatusChange, IBooking, IStatusHistory, TBookingStatus,
 } from './booking.interface.js';
@@ -97,7 +98,13 @@ export function createBookingService(auth: ReturnType<typeof createAuth>) {
       const result = Booking.find(query).sort({ createdAt: -1, _id: -1 });
       if (actor.role === 'ADMIN') result.select('+issues');
       const bookings = await result.lean();
-      if (actor.role === 'CUSTOMER' || bookings.length === 0) return bookings;
+      if (actor.role === 'CUSTOMER') {
+        const eligible = bookings.filter(({ bookingStatus, paymentStatus }) =>
+          bookingStatus === 'COMPLETED' && paymentStatus === 'PAID');
+        const reviewed = await reviewedBookingIds(eligible.map(({ _id }) => _id));
+        return bookings.map((booking) => ({ ...booking, hasReview: reviewed.has(String(booking._id)) }));
+      }
+      if (!bookings.length) return bookings;
 
       const userIds = new Set(bookings.map(({ customerId }) => customerId));
       if (actor.role === 'ADMIN') bookings.forEach(({ managerId }) => userIds.add(managerId));

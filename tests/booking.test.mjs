@@ -22,6 +22,8 @@ test('bookings validate the event, freeze package data, and scope reads by role'
   const { createAuth } = await import('../src/modules/auth/auth.config.ts');
   const { Booking } = await import('../src/modules/booking/booking.model.ts');
   const { Payment } = await import('../src/modules/payment/payment.model.ts');
+  const { Review } = await import('../src/modules/review/review.model.ts');
+  const { default: mongoose } = await import('mongoose');
   const { Category } = await import('../src/modules/category/category.model.ts');
   const { Package } = await import('../src/modules/package/package.model.ts');
   const data = { user: [], account: [], session: [], verification: [], jwks: [] };
@@ -73,6 +75,11 @@ test('bookings validate the event, freeze package data, and scope reads by role'
     if (value?.$in) return value.$in.includes(row[key]);
     if (value?.$gte) return row[key] >= value.$gte && row[key] < value.$lt;
     return String(row[key]) === String(value);
+  });
+  const reviews = [];
+  t.mock.method(Review, 'distinct', async (field, { bookingId: { $in: ids } }) => {
+    assert.equal(field, 'bookingId');
+    return reviews.filter(row => ids.some(id => String(id) === String(row.bookingId))).map(row => row.bookingId);
   });
   let packageExists = true;
   const findPackage = t.mock.method(Package, 'findOne', (query) => ({
@@ -505,6 +512,73 @@ test('bookings validate the event, freeze package data, and scope reads by role'
     assert.equal(transaction.mock.callCount(), 2);
     assert.equal(bookingWrite.mock.callCount(), 2);
     assert.equal((await request('POST', checkout, customer)).status, 409);
+  });
+  await t.test('eligible customers publish one review per booking and public readers see only recent testimonials', async (reviewTest) => {
+    const publicUrl = `${base}/api/v1/reviews`;
+    const reviewPath = `${path}/reviews`;
+    const input = { rating: 5, comment: '  Great service!  ' };
+    reviewTest.mock.method(Review, 'create', async (fields) => {
+      const review = new Review(fields);
+      await review.validate();
+      if (reviews.some(row => String(row.bookingId) === String(review.bookingId))) {
+        throw new mongoose.mongo.MongoServerError({ code: 11000 });
+      }
+      reviews.push({ ...review.toObject(), createdAt: new Date() });
+    });
+    reviewTest.mock.method(Review, 'find', () => {
+      let limit = Infinity;
+      let keys;
+      return {
+        sort(sort) { assert.deepEqual(sort, { createdAt: -1, _id: -1 }); return this; },
+        limit(value) { limit = value; return this; },
+        select(fields) { keys = fields.split(' '); return this; },
+        async lean() {
+          return [...reviews].sort((a, b) => b.createdAt - a.createdAt || String(b._id).localeCompare(String(a._id)))
+            .slice(0, limit).map(row => Object.fromEntries(keys.map(key => [key, row[key]])));
+        },
+      };
+    });
+    assert.ok(Review.schema.indexes().some(([keys, options]) => keys.bookingId === 1 && options.unique));
+    assert.deepEqual((await (await fetch(publicUrl)).json()).data, []);
+    for (const [who, status] of [[undefined, 401], [manager, 403], [admin, 403], [otherCustomer, 404]]) {
+      assert.equal((await request('POST', reviewPath, who, input)).status, status);
+    }
+    for (const body of [
+      { rating: 6, comment: 'Good' }, { rating: 1.5, comment: 'Good' }, { rating: '5', comment: 'Good' },
+      { rating: 5, comment: '  ' }, { rating: 5, comment: 'x'.repeat(1001) },
+      { ...input, customerName: 'forged' }, { ...input, packageId: item._id },
+    ]) assert.equal((await request('POST', reviewPath, customer, body)).status, 400);
+    records[1].bookingStatus = 'PENDING';
+    assert.equal((await request('POST', `/${second._id}/reviews`, otherCustomer, input)).status, 409);
+    records[1].bookingStatus = 'COMPLETED';
+    assert.equal((await request('POST', `/${second._id}/reviews`, otherCustomer, input)).status, 409);
+
+    customer.user.image = 'https://example.test/profile.jpg';
+    const ownReviewStatus = async () => {
+      const { data } = await (await request('GET', '', customer)).json();
+      return data.find(row => row._id === booking._id).hasReview;
+    };
+    assert.equal(await ownReviewStatus(), false);
+    const submissions = await Promise.all([
+      request('POST', reviewPath, customer, input), request('POST', reviewPath, customer, input),
+    ]);
+    assert.deepEqual(submissions.map(result => result.status).sort(), [201, 409]);
+    assert.equal(await ownReviewStatus(), true);
+    assert.equal(reviews.length, 1);
+    assert.equal(reviews[0].customerId, customer.user.id);
+    assert.equal(String(reviews[0].packageId), item._id);
+    assert.equal(reviews[0].packageName, booking.packageSnapshot.name);
+    const { data } = await (await fetch(publicUrl)).json();
+    assert.deepEqual(data, [{
+      _id: String(reviews[0]._id), customerName: customer.user.name, customerImage: customer.user.image,
+      rating: 5, comment: 'Great service!',
+    }]);
+    for (let i = 1; i <= 6; i++) {
+      reviews.push({ ...reviews[0], _id: new mongoose.Types.ObjectId(), comment: `Review ${i}`,
+        createdAt: new Date(reviews[0].createdAt.getTime() + i) });
+    }
+    const latest = (await (await fetch(publicUrl)).json()).data;
+    assert.deepEqual(latest.map(row => row.comment), [6, 5, 4, 3, 2, 1].map(i => `Review ${i}`));
   });
   manager.user.active = false;
   assert.equal((await request('GET', '', manager)).status, 403);
