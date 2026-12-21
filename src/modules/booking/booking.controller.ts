@@ -1,22 +1,26 @@
-import catchAsync from '../../utils/catchAsync.js';
+import type { RequestHandler } from 'express';
 import sendResponse from '../../utils/sendResponse.js';
-import { BookingService } from './booking.service.js';
+import type { BookingActor, BookingInput } from './booking.interface.js';
+import type { createBookingService } from './booking.service.js';
 import type { BookingLookup } from './booking.validation.js';
 
-const getAllBookings = catchAsync(async (_req, res) => {
-  const result = await BookingService.getAllBookings();
-  sendResponse(res, 200, 'Bookings retrieved', result);
-});
+export function createBookingController(service: ReturnType<typeof createBookingService>) {
+  const listBookings: RequestHandler = async (_req, res) => {
+    const actor = res.locals.user as BookingActor;
+    sendResponse(res, 200, 'Bookings retrieved', await service.listBookings(actor));
+  };
 
-const createBooking = catchAsync(async (req, res) => {
-  const result = await BookingService.createBookings(req.body);
-  sendResponse(res, 200, 'Booking created', result);
-});
+  const createBooking: RequestHandler = async (_req, res) => {
+    const { id } = res.locals.user as BookingActor;
+    const input = res.locals.validated as BookingInput;
+    sendResponse(res, 201, 'Booking created', await service.createBooking(id, input));
+  };
 
-const getBookingById = catchAsync<BookingLookup>(async (_req, res) => {
-  const { id } = res.locals.validated.params;
-  const result = await BookingService.getBookingById(id);
-  sendResponse(res, 200, 'Booking retrieved', result);
-});
+  const getBookingById: RequestHandler = async (_req, res) => {
+    const actor = res.locals.user as BookingActor;
+    const { params: { id } } = res.locals.validated as BookingLookup;
+    sendResponse(res, 200, 'Booking retrieved', await service.getBookingById(actor, id));
+  };
 
-export const bookingController = { getAllBookings, createBooking, getBookingById };
+  return { listBookings, createBooking, getBookingById };
+}

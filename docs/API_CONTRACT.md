@@ -1,6 +1,6 @@
 # Proposed HTTP contract
 
-GET / returns API status. GET /api/v1/health returns 200 with data.status equal to ok after a MongoDB ping, or 503 when unavailable. Booking reads and creation return 403 before service access. Better Auth currently serves email signup, email login, session lookup and logout under /api/auth. Public signup assigns CUSTOMER server-side. The remaining sections describe proposed behavior.
+GET / returns API status. GET /api/v1/health returns 200 with data.status equal to ok after a MongoDB ping, or 503 when unavailable. Better Auth serves email signup, email login, session lookup and logout under /api/auth. Public signup assigns CUSTOMER server-side. Features marked implemented are available.
 
 Business prefix /api/v1. All paths below are relative except Better Auth. Public means anonymous access to a safe projection. C = CUSTOMER, M = active MANAGER, A = ADMIN. Every protected operation requires verified identity and current authorization. Scope lists, counts, lookups and writes in the database. Never use a supplied actor ID as permission.
 
@@ -26,8 +26,8 @@ Business prefix /api/v1. All paths below are relative except Better Auth. Public
 | POST /packages | Implemented. M only. Assigns `managerId` from the verified session and validates the active category and embedded menu |
 | PATCH /packages/:id | Implemented. M own or A any. M controls `isAvailable`. A controls `isVisible` and `isFeatured`. Ownership is immutable |
 | DELETE /packages/:id | Implemented. M own or A any. Returns 200 and preserves booking snapshots |
-| POST /bookings | C, accept only packageId, eventName, eventType, eventDate, eventLocation, guestCount, contactNumber and optional specialInstructions |
-| GET /bookings, GET /bookings/:id | C own, M captured manager, A all. Filters by bookingStatus, paymentStatus, eventDate, awaitingPayment, A also managerId and customerName |
+| POST /bookings | Implemented. C only. Accepts packageId, eventName, eventType, eventDate, eventLocation, guestCount, contactNumber and optional specialInstructions |
+| GET /bookings, GET /bookings/:id | Implemented. C own, M captured manager, A all. Status, date and admin search filters are deferred |
 | PATCH /bookings/:id/status | C own pending cancellation or M associated booking transitions below. Only target status and matching reason |
 | PATCH /bookings/:id/issue | A only, provisional until allowed report handling actions and audit requirements are approved. No arbitrary status or payment override |
 | POST /bookings/:id/payments | C own completed unsettled booking, reserve or reuse checkout. No amount input |
@@ -106,6 +106,29 @@ Public search examples in Postman use no authorization header.
 | `/packages?minPrice=80000&maxPrice=30000` | Inverted range returns 400 |
 
 Business success returns {success, message, data, meta?} with {page, limit, total, totalPages} for lists. Use 200 reads/updates, 201 creation, 204 empty deletion. Errors return {success:false, message, errors?} with safe field messages. Use 400 invalid input, 401 invalid identity, 403 forbidden role, 404 missing or inaccessible resource, 409 state or uniqueness conflict, 502 upstream failure and 500 unexpected failure. Native auth and gateway acknowledgements retain provider formats.
+
+### Booking requests in Postman
+
+Sign in with `POST /api/auth/sign-in/email` and retain the Better Auth session cookie. With that cookie, call `GET /api/auth/token`. Send both the retained cookie and `Authorization: Bearer {{token}}` on each booking request.
+
+Send `POST {{baseUrl}}/api/v1/bookings` as a customer with an eligible `packageId` from the public catalog. Replace the example date with a future Asia/Dhaka calendar date in `YYYY-MM-DD` format.
+
+```json
+{
+  "packageId": "{{packageId}}",
+  "eventName": "Family wedding",
+  "eventType": "Wedding",
+  "eventDate": "2027-06-15",
+  "eventLocation": "Dhaka",
+  "guestCount": 100,
+  "contactNumber": "01700123456",
+  "specialInstructions": "Please include a vegetarian table."
+}
+```
+
+Creation returns 201. The server captures the package and category details, manager, unit price, total in BDT minor units, and initial pending statuses. A hidden or unavailable package returns 404, as does a package linked to an inactive category or manager. A count below the package minimum or an invalid event returns 400.
+
+Use `GET {{baseUrl}}/api/v1/bookings` to see the current account's permitted list, newest first. Use `GET {{baseUrl}}/api/v1/bookings/{{bookingMongoId}}` for one booking. Set `bookingMongoId` from the create response's `data._id`. The separate `bookingId` is the customer-facing reference. An out-of-scope booking returns 404.
 
 ## State and financial invariants
 

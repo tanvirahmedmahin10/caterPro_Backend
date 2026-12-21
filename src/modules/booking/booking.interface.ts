@@ -1,4 +1,12 @@
-import { Types } from "mongoose";
+import type { Types } from "mongoose";
+import type { UserRole } from "../auth/auth.config.js";
+
+export type BookingActor = { id: string; role: UserRole };
+
+export type BookingInput = Pick<IBooking,
+    "eventName" | "eventType" | "eventDate" | "eventLocation" |
+    "guestCount" | "contactNumber" | "specialInstructions"
+> & { packageId: string };
 
 export type TBookingStatus =
     | "PENDING"

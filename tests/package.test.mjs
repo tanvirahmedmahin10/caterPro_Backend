@@ -64,8 +64,11 @@ test('package requests validate embedded data and enforce roles and ownership', 
   t.mock.method(Category, 'exists', async ({ _id, isActive }) => _id === categoryId && isActive ? { _id } : null);
   const distinct = t.mock.method(Category, 'distinct', async (_field, filter) =>
     !filter._id || filter._id === categoryId ? [categoryId] : []);
+  t.mock.method(Category, 'findOne', (filter) => ({
+    select: () => ({ lean: async () => filter._id === categoryId && filter.isActive ? { name: 'Weddings' } : null }),
+  }));
   const create = t.mock.method(Package, 'create', async (fields) => ({ _id: packageId, ...fields }));
-  const row = { _id: packageId, managerId: owner.user.id };
+  const row = { _id: packageId, categoryId, managerId: owner.user.id };
   const matchesOwner = (filter) => !filter.managerId || filter.managerId === owner.user.id || filter.managerId.$in?.includes(owner.user.id);
   const matchingRows = (filter) => matchesOwner(filter) && filter.categoryId?.$in?.length !== 0 ? [row] : [];
   const queryMethods = {

@@ -1,0 +1,173 @@
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import { test } from 'node:test';
+import { memoryAdapter } from 'better-auth/adapters/memory';
+
+test('bookings validate the event, freeze package data, and scope reads by role', async (t) => {
+  const server = createServer().listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const origin = 'http://localhost:3000';
+  Object.assign(process.env, {
+    NODE_ENV: 'test', DATABASE_URL: 'mongodb://localhost/test', CLIENT_ORIGIN: origin,
+    BETTER_AUTH_URL: base, BETTER_AUTH_SECRET: randomBytes(32).toString('hex'),
+  });
+
+  const { default: createApp } = await import('../src/app.ts');
+  const { createAuth } = await import('../src/modules/auth/auth.config.ts');
+  const { Booking } = await import('../src/modules/booking/booking.model.ts');
+  const { Category } = await import('../src/modules/category/category.model.ts');
+  const { Package } = await import('../src/modules/package/package.model.ts');
+  const data = { user: [], account: [], session: [], verification: [], jwks: [] };
+  const auth = createAuth(memoryAdapter(data));
+  server.on('request', createApp(auth));
+
+  async function actor(name, role) {
+    const email = `${name}@example.test`;
+    const signup = await auth.api.signUpEmail({
+      body: { name, email, password: 'booking-test-password-123', phoneNumber: '01700123456' }, asResponse: true,
+    });
+    assert.equal(signup.status, 200);
+    const user = data.user.find(row => row.email === email);
+    user.role = role;
+    const cookie = signup.headers.getSetCookie().find(value => value.startsWith('better-auth.session_token=')).split(';')[0];
+    const response = await fetch(`${base}/api/auth/token`, { headers: { origin, cookie } });
+    assert.equal(response.status, 200);
+    const { token } = await response.json();
+    return { user, headers: { cookie, authorization: `Bearer ${token}` } };
+  }
+
+  const customer = await actor('customer', 'CUSTOMER');
+  const otherCustomer = await actor('other-customer', 'CUSTOMER');
+  const manager = await actor('manager', 'MANAGER');
+  const otherManager = await actor('other-manager', 'MANAGER');
+  const admin = await actor('admin', 'ADMIN');
+
+  const category = { _id: '507f1f77bcf86cd799439011', name: 'Weddings', isActive: true };
+  const item = {
+    _id: '507f1f77bcf86cd799439012', categoryId: category._id, managerId: manager.user.id,
+    name: 'Wedding buffet', description: 'Full dinner', image: 'https://example.test/buffet.jpg',
+    minimumGuestCount: 20, pricePerPerson: 50000, isVisible: true, isAvailable: true,
+    menuItems: [{ name: 'Pilaf', category: 'Main', description: 'Rice and vegetables' }],
+  };
+  const eventDate = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+  const input = {
+    packageId: item._id, eventName: ' Family wedding ', eventType: 'Wedding',
+    eventDate, eventLocation: 'Dhaka', guestCount: 20, contactNumber: '01700-123456',
+    specialInstructions: ' Include a vegetarian table. ',
+  };
+  const request = (method, path = '', who, body) => fetch(`${base}/api/v1/bookings${path}`, {
+    method,
+    headers: { origin, ...who?.headers, ...(body && { 'content-type': 'application/json' }) },
+    ...(body && { body: JSON.stringify(body) }),
+  });
+
+  const matches = (row, query) => Object.entries(query).every(([key, value]) => String(row[key]) === String(value));
+  let packageExists = true;
+  const findPackage = t.mock.method(Package, 'findOne', (query) => ({
+    lean: async () => packageExists && matches(item, query) ? item : null,
+  }));
+  t.mock.method(Category, 'findOne', (query) => ({
+    select: () => ({ lean: async () => matches(category, query) ? category : null }),
+  }));
+  const records = [];
+  const create = t.mock.method(Booking, 'create', async (fields) => {
+    const booking = new Booking(fields);
+    await booking.validate();
+    records.push(booking.toObject());
+    return records.at(-1);
+  });
+  const readList = t.mock.method(Booking, 'find', (query) => ({
+    sort: () => ({ lean: async () => records.filter(row => matches(row, query)) }),
+  }));
+  const readDetail = t.mock.method(Booking, 'findOne', (query) => ({
+    lean: async () => records.find(row => matches(row, query)) ?? null,
+  }));
+
+  assert.ok(Booking.schema.indexes().some(([keys, options]) => keys.bookingId === 1 && options.unique));
+  assert.equal((await request('POST', '', undefined, input)).status, 401);
+  assert.equal((await request('GET')).status, 401);
+  const forged = { headers: { ...customer.headers, authorization: 'Bearer forged' } };
+  assert.equal((await request('GET', '', forged)).status, 401);
+  assert.equal(readList.mock.callCount(), 0);
+  for (const staff of [manager, admin]) {
+    assert.equal((await request('POST', '', staff, input)).status, 403);
+  }
+
+  for (const changes of [
+    { customerId: otherCustomer.user.id }, { managerId: otherManager.user.id },
+    { pricePerPerson: 1 }, { totalAmount: 0 }, { bookingStatus: 'CONFIRMED' },
+    { paymentStatus: 'PAID' }, { bookingId: 'client-id' }, { statusHistory: [] }, { packageSnapshot: {} },
+    { eventDate: '2099-02-30' }, { eventDate: '2000-01-01' }, { eventDate: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date()) },
+    { eventLocation: ' ' }, { eventType: '' }, { eventName: '' }, { packageId: 'invalid' },
+    { contactNumber: 'not-a-phone' }, { guestCount: 0 }, { guestCount: 20.5 }, { guestCount: '20' },
+    { specialInstructions: null },
+  ]) {
+    assert.equal((await request('POST', '', customer, { ...input, ...changes })).status, 400, JSON.stringify(changes));
+  }
+  assert.equal(findPackage.mock.callCount(), 0);
+  assert.equal((await request('POST', '', customer, { ...input, guestCount: 19 })).status, 400);
+  assert.equal((await request('POST', '', customer, { ...input, guestCount: Number.MAX_SAFE_INTEGER })).status, 400);
+
+  for (const [record, key] of [[item, 'isAvailable'], [item, 'isVisible'], [category, 'isActive'], [manager.user, 'active']]) {
+    record[key] = false;
+    assert.equal((await request('POST', '', customer, input)).status, 404, key);
+    record[key] = true;
+  }
+  assert.equal(create.mock.callCount(), 0);
+
+  const response = await request('POST', '', customer, input);
+  assert.equal(response.status, 201);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  const { data: booking } = await response.json();
+  assert.equal(booking.bookingId, `BK-${booking._id.toUpperCase()}`);
+  assert.equal(booking.customerId, customer.user.id);
+  assert.equal(booking.managerId, manager.user.id);
+  assert.equal(booking.packageId, item._id);
+  assert.equal(booking.pricePerPerson, 50000);
+  assert.equal(booking.totalAmount, 1000000);
+  assert.equal(booking.bookingStatus, 'PENDING');
+  assert.equal(booking.paymentStatus, 'PENDING');
+  assert.equal(booking.statusHistory[0].status, 'PENDING');
+  assert.equal(booking.statusHistory[0].updatedBy, customer.user.id);
+  assert.equal(booking.eventName, 'Family wedding');
+  assert.equal(booking.eventDate, new Date(`${eventDate}T00:00:00+06:00`).toISOString());
+  assert.equal(booking.contactNumber, '01700123456');
+  assert.equal(booking.packageSnapshot.category, category.name);
+  assert.equal(booking.packageSnapshot.menuItems[0].name, 'Pilaf');
+  const secondResponse = await request('POST', '', otherCustomer, input);
+  assert.equal(secondResponse.status, 201);
+  const { data: second } = await secondResponse.json();
+  assert.notEqual(second.bookingId, booking.bookingId);
+
+  item.pricePerPerson = 80000;
+  item.menuItems[0].name = 'Changed menu';
+  packageExists = false;
+  const path = `/${booking._id}`;
+  for (const [who, ids] of [
+    [customer, [booking._id]], [otherCustomer, [second._id]], [manager, [booking._id, second._id]],
+    [otherManager, []], [admin, [booking._id, second._id]],
+  ]) {
+    const list = await request('GET', '?customerId=forged&managerId=forged', who);
+    assert.equal(list.status, 200);
+    assert.deepEqual((await list.json()).data.map(row => row._id), ids);
+  }
+  for (const who of [otherCustomer, otherManager]) {
+    assert.equal((await request('GET', path, who)).status, 404);
+  }
+  assert.deepEqual(readDetail.mock.calls.at(-1).arguments, [{ _id: booking._id, managerId: otherManager.user.id }]);
+  for (const who of [customer, manager, admin]) {
+    const result = await request('GET', path, who);
+    assert.equal(result.status, 200);
+    const { data: saved } = await result.json();
+    assert.equal(saved.pricePerPerson, 50000);
+    assert.equal(saved.packageSnapshot.menuItems[0].name, 'Pilaf');
+  }
+  assert.equal((await request('GET', '/' + booking.bookingId, customer)).status, 400);
+  assert.equal((await request('PATCH', path, admin, { bookingStatus: 'CONFIRMED' })).status, 404);
+  manager.user.active = false;
+  assert.equal((await request('GET', '', manager)).status, 403);
+});

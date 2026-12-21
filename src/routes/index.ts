@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { BookingRoutes } from '../modules/booking/booking.route.js';
+import { createBookingRoutes } from '../modules/booking/booking.route.js';
 import { HealthRoutes } from '../modules/health/health.route.js';
 import type { createAuth } from '../modules/auth/auth.config.js';
 import { createUserRoleRoutes } from '../modules/user-role/user-role.route.js';
@@ -9,7 +9,7 @@ import { createPackageRoutes } from '../modules/package/package.route.js';
 export default function createRoutes(auth?: ReturnType<typeof createAuth>) {
   const router = Router();
   router.use('/health', HealthRoutes);
-  router.use('/bookings', BookingRoutes);
+  router.use('/bookings', createBookingRoutes(auth));
   router.use('/categories', createCategoryRoutes(auth));
   if (auth) {
     router.use('/users', createUserRoleRoutes(auth));

@@ -6,6 +6,12 @@ import { categoryService } from '../category/category.service.js';
 import type { IPackage, ManagedPackageQuery, PackageActor, PackageInput, PackageListQuery, PackageUpdate } from './package.interface.js';
 import { Package } from './package.model.js';
 
+const published = { isAvailable: true, isVisible: true };
+const activeManager = [
+  { field: 'role', value: 'MANAGER' },
+  { field: 'active', operator: 'ne' as const, value: false },
+];
+
 function managedBy(actor: PackageActor) {
   return actor.role === 'MANAGER' ? { managerId: actor.id } : {};
 }
@@ -31,17 +37,40 @@ export function createPackageService(auth: ReturnType<typeof createAuth>) {
     const [managers, categories] = await Promise.all([
       adapter.findMany<{ id: string }>({
         model: 'user',
-        where: [{ field: 'role', value: 'MANAGER' }, { field: 'active', operator: 'ne', value: false }],
+        where: activeManager,
         select: ['id'],
       }),
       Category.distinct('_id', categoryId ? { _id: categoryId, isActive: true } : { isActive: true }),
     ]);
     return {
-      isAvailable: true,
-      isVisible: true,
+      ...published,
       managerId: { $in: managers.map(({ id }) => id) },
       categoryId: { $in: categories },
     };
+  }
+
+  async function findPublishedPackage(id: string) {
+    const item = await Package.findOne({ _id: id, ...published }).lean();
+    if (!item) throw new AppError(404, 'Package not found');
+
+    const { adapter } = await auth.$context;
+    const [category, manager] = await Promise.all([
+      Category.findOne({ _id: item.categoryId, isActive: true }).select('name').lean(),
+      adapter.findOne<{
+        name: string;
+        businessName?: string;
+        businessDescription?: string;
+        businessAddress?: string;
+        businessImage?: string;
+        businessPhone?: string;
+      }>({
+        model: 'user',
+        where: [{ field: 'id', value: item.managerId }, ...activeManager],
+        select: ['name', 'businessName', 'businessDescription', 'businessAddress', 'businessImage', 'businessPhone'],
+      }),
+    ]);
+    if (!category || !manager) throw new AppError(404, 'Package not found');
+    return { item, category, manager };
   }
 
   return {
@@ -77,28 +106,14 @@ export function createPackageService(auth: ReturnType<typeof createAuth>) {
     },
 
     async lookupPublic(id: string) {
-      const found = await Package.findOne({ _id: id, ...await publicPackages() }).lean();
-      if (!found) throw new AppError(404, 'Package not found');
-      const { adapter } = await auth.$context;
-      const manager = await adapter.findOne<{
-        name: string;
-        businessName?: string;
-        businessDescription?: string;
-        businessAddress?: string;
-        businessImage?: string;
-        businessPhone?: string;
-      }>({
-        model: 'user',
-        where: [
-          { field: 'id', value: found.managerId },
-          { field: 'role', value: 'MANAGER' },
-          { field: 'active', operator: 'ne', value: false },
-        ],
-        select: ['name', 'businessName', 'businessDescription', 'businessAddress', 'businessImage', 'businessPhone'],
-      });
-      if (!manager) throw new AppError(404, 'Package not found');
+      const { item, manager } = await findPublishedPackage(id);
       const { name, businessName, businessDescription, businessAddress, businessImage, businessPhone } = manager;
-      return { ...found, manager: { name, businessName, businessDescription, businessAddress, businessImage, businessPhone } };
+      return { ...item, manager: { name, businessName, businessDescription, businessAddress, businessImage, businessPhone } };
+    },
+
+    async lookupBookable(id: string) {
+      const { item, category } = await findPublishedPackage(id);
+      return { item, categoryName: category.name };
     },
 
     listManaged(actor: PackageActor, { search, categoryId, isVisible }: ManagedPackageQuery) {

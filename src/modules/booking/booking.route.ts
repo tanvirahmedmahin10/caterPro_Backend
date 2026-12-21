@@ -1,18 +1,29 @@
 import { Router } from 'express';
-import { bookingLookup } from './booking.validation.js';
 import AppError from '../../errors/AppError.js';
 import validateRequest from '../../middlewares/validateRequest.js';
-import { bookingController } from './booking.controller.js';
+import type { createAuth } from '../auth/auth.config.js';
+import { requireRole, requireUser } from '../auth/auth.middleware.js';
+import { createBookingController } from './booking.controller.js';
+import { createBookingService } from './booking.service.js';
+import { bookingCreate, bookingLookup } from './booking.validation.js';
 
-const router = Router();
+export function createBookingRoutes(auth?: ReturnType<typeof createAuth>) {
+  const router = Router();
+  if (!auth) {
+    router.use((_req, _res, next) => next(new AppError(403, 'Booking access is temporarily disabled')));
+    return router;
+  }
 
-// Keep closed until identity, ownership and server-built booking data are enforced.
-router.use((_req, _res, next) => {
-  next(new AppError(403, 'Booking access is temporarily disabled'));
-});
+  const controller = createBookingController(createBookingService(auth));
+  const readers = requireRole('CUSTOMER', 'MANAGER', 'ADMIN');
+  router.use((_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
+  router.use(requireUser(auth));
 
-router.get('/', bookingController.getAllBookings);
-router.post('/', bookingController.createBooking);
-router.get('/:id', validateRequest(bookingLookup), bookingController.getBookingById);
-
-export const BookingRoutes = router;
+  router.post('/', requireRole('CUSTOMER'), validateRequest(bookingCreate), controller.createBooking);
+  router.get('/', readers, controller.listBookings);
+  router.get('/:id', readers, validateRequest(bookingLookup), controller.getBookingById);
+  return router;
+}

@@ -4,8 +4,7 @@ Express validates settings at startup, restricts CORS to the configured client a
 
 ## Current scope
 
-- Booking reads and writes return 403 before reaching services. Keep this guard until ownership checks, scoped queries and server-controlled booking inputs are tested.
-- The existing schema is unchanged. Before enabling writes, verify the unique bookingId index, validate dates and guest counts, and calculate prices and snapshots on the server. See the [field audit](DATABASE_DESIGN.md).
+- Authenticated customers can create pending bookings, and customers, managers and admins can retrieve bookings within their respective scopes. The server validates future Asia/Dhaka dates and guest counts, derives the total, and stores a frozen package snapshot. Startup initializes the existing unique bookingId index. Status changes, event management and payments are deferred. See the [field audit](DATABASE_DESIGN.md).
 - The frontend landing page links to login and public customer registration. Better Auth handles email and password, cookie sessions, JWTs and logout. Google and email ownership verification are pending.
 - Role and activity checks protect the backend auth access endpoints. The first admin can be initialized from the backend terminal. Sign-in resolves the role on the server and opens the corresponding dashboard.
 - Admins can use separate manager and customer directories to list accounts, search, inspect details, and change roles. They can also create managers and change manager activity. Deactivation revokes manager sessions and blocks sign-in.

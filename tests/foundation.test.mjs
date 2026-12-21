@@ -103,10 +103,10 @@ test('credentialed preflight accepts only the configured origin', async () => {
   assert.equal(denied.headers.get('access-control-allow-origin'), null);
 });
 
-test('anonymous booking requests never reach the database service', async (t) => {
-  const { BookingService } = await import('../src/modules/booking/booking.service.ts');
-  const spies = Object.keys(BookingService).map(name =>
-    t.mock.method(BookingService, name, async () => assert.fail('Booking service reached')));
+test('booking routes fail closed without an auth provider', async (t) => {
+  const { Booking } = await import('../src/modules/booking/booking.model.ts');
+  const spies = ['find', 'findOne', 'create'].map(name =>
+    t.mock.method(Booking, name, async () => assert.fail('Booking model reached')));
   for (const [method, path] of [['GET', ''], ['GET', '/123456789abcdef012345678'], ['POST', '']]) {
     const response = await request('/api/v1/bookings' + path, { method });
     assert.equal(response.status, 403);
