@@ -17,6 +17,15 @@ export type TBookingStatus =
     | "IN_PROGRESS"
     | "COMPLETED";
 
+export const bookingStatusTargets = [
+    "CONFIRMED", "REJECTED", "CANCELLED", "PREPARATION", "IN_PROGRESS", "COMPLETED"
+] as const;
+
+export type BookingStatusChange = {
+    status: (typeof bookingStatusTargets)[number];
+    reason?: string;
+};
+
 export type TPaymentStatus =
     | "PENDING"
     | "PAID"

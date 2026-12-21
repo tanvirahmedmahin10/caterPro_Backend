@@ -1,8 +1,9 @@
 import type { Request } from 'express';
 import mongoose from 'mongoose';
-import type { BookingInput } from './booking.interface.js';
+import { bookingStatusTargets, type BookingInput, type BookingStatusChange } from './booking.interface.js';
 
 export type BookingLookup = { params: { id: string } };
+export type BookingStatusUpdate = BookingLookup & BookingStatusChange;
 
 const dhakaDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' });
 const bookingFields = [
@@ -53,4 +54,20 @@ export function bookingLookup({ params }: Pick<Request, 'params'>): BookingLooku
   const { id } = params;
   if (typeof id !== 'string' || !mongoose.isObjectIdOrHexString(id)) return null;
   return { params: { id } };
+}
+
+export function bookingStatusUpdate(input: Pick<Request, 'params'> & { body: unknown }): BookingStatusUpdate | null {
+  const lookup = bookingLookup(input);
+  const { body } = input;
+  if (!lookup || !body || typeof body !== 'object' || Array.isArray(body)) return null;
+  if (Object.keys(body).some((key) => key !== 'status' && key !== 'reason')) return null;
+
+  const fields = body as Record<string, unknown>;
+  const status = bookingStatusTargets.find((target) => target === fields.status);
+  if (!status) return null;
+  if (fields.reason === undefined) return { ...lookup, status };
+  if (status !== 'REJECTED' && status !== 'CANCELLED') return null;
+
+  const reason = readText(fields.reason, 2000);
+  return reason ? { ...lookup, status, reason } : null;
 }

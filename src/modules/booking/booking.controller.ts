@@ -2,7 +2,7 @@ import type { RequestHandler } from 'express';
 import sendResponse from '../../utils/sendResponse.js';
 import type { BookingActor, BookingInput } from './booking.interface.js';
 import type { createBookingService } from './booking.service.js';
-import type { BookingLookup } from './booking.validation.js';
+import type { BookingLookup, BookingStatusUpdate } from './booking.validation.js';
 
 export function createBookingController(service: ReturnType<typeof createBookingService>) {
   const listBookings: RequestHandler = async (_req, res) => {
@@ -22,5 +22,11 @@ export function createBookingController(service: ReturnType<typeof createBooking
     sendResponse(res, 200, 'Booking retrieved', await service.getBookingById(actor, id));
   };
 
-  return { listBookings, createBooking, getBookingById };
+  const updateStatus: RequestHandler = async (_req, res) => {
+    const actor = res.locals.user as BookingActor;
+    const { params: { id }, status, reason } = res.locals.validated as BookingStatusUpdate;
+    sendResponse(res, 200, 'Booking status updated', await service.updateStatus(actor, id, { status, reason }));
+  };
+
+  return { listBookings, createBooking, getBookingById, updateStatus };
 }

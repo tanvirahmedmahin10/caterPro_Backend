@@ -28,7 +28,7 @@ Business prefix /api/v1. All paths below are relative except Better Auth. Public
 | DELETE /packages/:id | Implemented. M own or A any. Returns 200 and preserves booking snapshots |
 | POST /bookings | Implemented. C only. Accepts packageId, eventName, eventType, eventDate, eventLocation, guestCount, contactNumber and optional specialInstructions |
 | GET /bookings, GET /bookings/:id | Implemented. C own, M captured manager, A all. Status, date and admin search filters are deferred |
-| PATCH /bookings/:id/status | C own pending cancellation or M associated booking transitions below. Only target status and matching reason |
+| PATCH /bookings/:id/status | Implemented. C can cancel their own pending bookings. M can accept, reject, or advance their assigned bookings through the stages below |
 | PATCH /bookings/:id/issue | A only, provisional until allowed report handling actions and audit requirements are approved. No arbitrary status or payment override |
 | POST /bookings/:id/payments | C own completed unsettled booking, reserve or reuse checkout. No amount input |
 | POST /payments/webhook | Provider only, provider-specific authentication and server verification. Browser return only reads status. Adapt callback routes to selected gateway |
@@ -129,6 +129,19 @@ Send `POST {{baseUrl}}/api/v1/bookings` as a customer with an eligible `packageI
 Creation returns 201. The server captures the package and category details, manager, unit price, total in BDT minor units, and initial pending statuses. A hidden or unavailable package returns 404, as does a package linked to an inactive category or manager. A count below the package minimum or an invalid event returns 400.
 
 Use `GET {{baseUrl}}/api/v1/bookings` to see the current account's permitted list, newest first. Use `GET {{baseUrl}}/api/v1/bookings/{{bookingMongoId}}` for one booking. Set `bookingMongoId` from the create response's `data._id`. The separate `bookingId` is the customer-facing reference. An out-of-scope booking returns 404.
+
+Send `PATCH {{baseUrl}}/api/v1/bookings/{{bookingMongoId}}/status` with the same session cookie and bearer token. Each successful update returns 200 with the updated booking.
+
+| Account | Current status | JSON body |
+| --- | --- | --- |
+| Assigned manager | PENDING | `{"status":"CONFIRMED"}` |
+| Assigned manager | PENDING | `{"status":"REJECTED","reason":"The venue is outside our service area"}` |
+| Owning customer | PENDING | `{"status":"CANCELLED","reason":"Our plans changed"}` |
+| Assigned manager | CONFIRMED | `{"status":"PREPARATION"}` |
+| Assigned manager | PREPARATION | `{"status":"IN_PROGRESS"}` |
+| Assigned manager | IN_PROGRESS | `{"status":"COMPLETED"}` |
+
+The optional `reason` is accepted only for rejection or cancellation. A status request with extra fields returns 400. A disallowed role returns 403, an out-of-scope booking returns 404, and a transition from the wrong current state returns 409. Completion records `completedAt` and leaves the payment status pending.
 
 ## State and financial invariants
 

@@ -171,6 +171,102 @@ test('bookings validate the event, freeze package data, and scope reads by role'
   }
   assert.equal((await request('GET', '/' + booking.bookingId, customer)).status, 400);
   assert.equal((await request('PATCH', path, admin, { bookingStatus: 'CONFIRMED' })).status, 404);
+  await t.test('booking status changes are scoped and atomic', async (statusTest) => {
+    const update = statusTest.mock.method(Booking, 'findOneAndUpdate', (query, changes, options) => ({
+      lean: async () => {
+        assert.deepEqual(options, { returnDocument: 'after', runValidators: true });
+        const row = records.find(candidate => matches(candidate, query));
+        if (!row) return null;
+        Object.assign(row, changes.$set);
+        row.statusHistory.push(changes.$push.statusHistory);
+        return row;
+      },
+    }));
+    statusTest.mock.method(Booking, 'exists', async (query) =>
+      records.find(candidate => matches(candidate, query)) ?? null);
+    const change = (id, who, body) => request('PATCH', `/${id}/status`, who, body);
+    const accept = { status: 'CONFIRMED' };
+    const cancel = { status: 'CANCELLED' };
+
+    assert.equal((await change(booking._id, undefined, accept)).status, 401);
+    assert.equal((await change(booking._id, forged, cancel)).status, 401);
+    assert.equal((await change(booking._id, admin, accept)).status, 403);
+    assert.equal((await change(booking._id, manager, cancel)).status, 403);
+    assert.equal((await change(booking._id, customer, accept)).status, 403);
+    assert.equal((await change(booking._id, otherManager, accept)).status, 404);
+    assert.equal((await change(booking._id, otherCustomer, cancel)).status, 404);
+    assert.equal((await change('invalid-id', manager, accept)).status, 400);
+    manager.user.active = false;
+    assert.equal((await change(booking._id, manager, accept)).status, 403);
+    manager.user.active = true;
+
+    for (const payload of [
+      {}, { status: 'PENDING' }, { status: 'PAID' }, { status: 'CONFIRMED', reason: 'Unexpected note' },
+      { status: 'REJECTED', reason: ' ' }, { status: 'REJECTED', reason: 'x'.repeat(2001) },
+      ...['pricePerPerson', 'totalAmount', 'paymentStatus', 'managerId', 'customerId', 'completedAt',
+        'paidAt', 'statusHistory', 'packageSnapshot'].map(field => ({ ...accept, [field]: 1 })),
+    ]) {
+      assert.equal((await change(booking._id, manager, payload)).status, 400, JSON.stringify(payload));
+    }
+    assert.equal(records[0].statusHistory.length, 1);
+    assert.equal((await change(booking._id, manager, { status: 'IN_PROGRESS' })).status, 409);
+
+    for (const [prior, target] of [
+      ['PENDING', 'CONFIRMED'], ['CONFIRMED', 'PREPARATION'],
+      ['PREPARATION', 'IN_PROGRESS'], ['IN_PROGRESS', 'COMPLETED'],
+    ]) {
+      const response = await change(booking._id, manager, { status: target });
+      assert.equal(response.status, 200);
+      assert.deepEqual(update.mock.calls.at(-1).arguments[0], {
+        _id: booking._id, managerId: manager.user.id, bookingStatus: prior,
+      });
+      const { data: updated } = await response.json();
+      assert.equal(updated.bookingStatus, target);
+      assert.equal(updated.pricePerPerson, booking.pricePerPerson);
+      assert.equal(updated.totalAmount, booking.totalAmount);
+      assert.equal(updated.paymentStatus, 'PENDING');
+      assert.equal(updated.paidAt, undefined);
+      const latest = updated.statusHistory.at(-1);
+      assert.equal(latest.status, target);
+      assert.equal(latest.updatedBy, manager.user.id);
+      assert.ok(Number.isFinite(Date.parse(latest.updatedAt)));
+      assert.equal(updated.completedAt, target === 'COMPLETED' ? latest.updatedAt : undefined);
+      if (target === 'CONFIRMED') {
+        assert.equal((await change(booking._id, customer, cancel)).status, 409);
+        assert.equal((await change(booking._id, manager, { status: 'REJECTED' })).status, 409);
+      }
+    }
+    assert.equal((await change(booking._id, manager, { status: 'COMPLETED' })).status, 409);
+    assert.equal(records[0].statusHistory.length, 5);
+
+    const cancellation = await change(second._id, otherCustomer, { ...cancel, reason: ' Plans changed. ' });
+    assert.equal(cancellation.status, 200);
+    const { data: cancelled } = await cancellation.json();
+    assert.equal(cancelled.cancellationReason, 'Plans changed.');
+    assert.equal(cancelled.statusHistory.at(-1).note, 'Plans changed.');
+    assert.equal(cancelled.statusHistory.at(-1).updatedBy, otherCustomer.user.id);
+    assert.equal(cancelled.paymentStatus, 'PENDING');
+    assert.equal((await change(second._id, manager, accept)).status, 409);
+
+    packageExists = true;
+    const rejectionRequest = await request('POST', '', customer, input);
+    assert.equal(rejectionRequest.status, 201);
+    const { data: toReject } = await rejectionRequest.json();
+    const rejection = await change(toReject._id, manager, { status: 'REJECTED', reason: 'Fully booked' });
+    assert.equal(rejection.status, 200);
+    const { data: rejected } = await rejection.json();
+    assert.equal(rejected.rejectionReason, 'Fully booked');
+    assert.equal(rejected.statusHistory.at(-1).note, 'Fully booked');
+    assert.equal(rejected.paymentStatus, 'PENDING');
+    assert.equal((await change(toReject._id, customer, cancel)).status, 409);
+
+    const raceRequest = await request('POST', '', customer, input);
+    assert.equal(raceRequest.status, 201);
+    const { data: toRace } = await raceRequest.json();
+    const outcomes = await Promise.all([change(toRace._id, manager, accept), change(toRace._id, customer, cancel)]);
+    assert.deepEqual(outcomes.map(result => result.status).sort(), [200, 409]);
+    assert.equal(records.at(-1).statusHistory.length, 2);
+  });
   manager.user.active = false;
   assert.equal((await request('GET', '', manager)).status, 403);
 });

@@ -5,7 +5,7 @@ import type { createAuth } from '../auth/auth.config.js';
 import { requireRole, requireUser } from '../auth/auth.middleware.js';
 import { createBookingController } from './booking.controller.js';
 import { createBookingService } from './booking.service.js';
-import { bookingCreate, bookingLookup } from './booking.validation.js';
+import { bookingCreate, bookingLookup, bookingStatusUpdate } from './booking.validation.js';
 
 export function createBookingRoutes(auth?: ReturnType<typeof createAuth>) {
   const router = Router();
@@ -25,5 +25,6 @@ export function createBookingRoutes(auth?: ReturnType<typeof createAuth>) {
   router.post('/', requireRole('CUSTOMER'), validateRequest(bookingCreate), controller.createBooking);
   router.get('/', readers, controller.listBookings);
   router.get('/:id', readers, validateRequest(bookingLookup), controller.getBookingById);
+  router.patch('/:id/status', requireRole('CUSTOMER', 'MANAGER'), validateRequest(bookingStatusUpdate), controller.updateStatus);
   return router;
 }
