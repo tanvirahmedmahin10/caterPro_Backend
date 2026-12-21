@@ -31,7 +31,7 @@ Business prefix /api/v1. All paths below are relative except Better Auth. Public
 | PATCH /bookings/:id/status | Implemented. C can cancel their own pending bookings. M can accept, reject, or advance their assigned bookings through the stages below |
 | PATCH /bookings/:id/issue | Implemented. Admin only. Record and resolve a report on the booking with an audit trail |
 | POST /bookings/:id/payments | Implemented. C own completed, unpaid booking. Reserve or reuse an SSLCommerz sandbox checkout and return `data.checkoutUrl`. No amount input |
-| POST /payments/webhook | Provider only, provider-specific authentication and server verification. Browser return only reads status. Adapt callback routes to selected gateway |
+| POST /payments/sslcommerz/{success,fail,cancel,ipn} | SSLCommerz form callbacks. Successful notifications require independent server verification before settlement |
 | GET /payments, GET /payments/:id | C own, M related booking, A all. Filter status and booking. Show method, amount, transaction ID, status and permitted party information |
 | POST /bookings/:id/reviews | C own completed service, text only, payment gate pending |
 | GET /reviews | Public safe testimonials only if approved for display |
@@ -157,7 +157,9 @@ Set `SSLCOMMERZ_IS_SANDBOX=true`, `SSLCOMMERZ_STORE_ID` and `SSLCOMMERZ_STORE_PA
 
 For a completed unpaid booking, send `POST /api/v1/bookings/{{bookingMongoId}}/payments` with the customer's session cookie and bearer token. Omit the request body. The server reserves a pending Payment with the frozen total in minor units, sends its exact BDT decimal equivalent to SSLCommerz, and returns the hosted URL. Repeated requests reuse a saved checkout URL. A definite initialization rejection allows a later attempt. An unknown outcome keeps its reservation pending to avoid a second charge attempt.
 
-Browser returns redirect to My Bookings. This step implements sandbox initialization and redirection. Payment verification and IPN settlement are deferred. The booking payment status stays pending.
+For a successful browser return or IPN, the server looks up the saved transaction and uses the SSLCommerz Order Validation API to verify the status, validation ID, transaction ID, amount, BDT currency and low risk. It sets the payment and completed booking to `PAID` in one MongoDB transaction, which requires a replica set or sharded cluster. Repeated verified notifications are safe. Set `SSLCOMMERZ_IPN_URL` to the API’s publicly reachable `/api/v1/payments/sslcommerz/ipn` for server-to-server notifications.
+
+Browser returns redirect to `/payments/success` after verification and settlement, `/payments/pending` if verification is unconfirmed, or `/payments/failed` or `/payments/cancelled` for the corresponding outcome. Failed, cancelled and unverified notifications leave the saved payment state unchanged. My Bookings shows the status returned by the Booking API.
 
 ## State and financial invariants
 

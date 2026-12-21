@@ -40,6 +40,7 @@ async function requestGatewaySession(booking: IBooking, transactionId: string, c
     product_category: booking.packageSnapshot.category,
     product_profile: 'non-physical-goods',
   });
+  if (config.ipnUrl) body.set('ipn_url', config.ipnUrl);
   try {
     const response = await fetch(config.sessionApiUrl, {
       method: 'POST',
@@ -103,4 +104,74 @@ export async function initializePayment(id: string, customer: Customer) {
   const saved = await Payment.updateOne(reservation, { $set: session });
   if (!saved.matchedCount) throw new AppError(409, 'The checkout attempt is no longer pending.');
   return { checkoutUrl: session.checkoutUrl };
+}
+
+type GatewayValidation = {
+  status?: unknown;
+  tran_id?: unknown;
+  val_id?: unknown;
+  amount?: unknown;
+  currency?: unknown;
+  currency_type?: unknown;
+  risk_level?: unknown;
+};
+
+async function requestGatewayValidation(validationId: string): Promise<GatewayValidation> {
+  const { validationApiUrl, storeId, storePassword } = sslcommerzConfig;
+  if (!storeId || !storePassword) throw new AppError(503, 'SSLCommerz verification is not configured.');
+
+  const url = new URL(validationApiUrl);
+  url.search = new URLSearchParams({
+    val_id: validationId, store_id: storeId, store_passwd: storePassword, format: 'json',
+  }).toString();
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(12000), redirect: 'error' });
+    if (!response.ok) throw new Error('Gateway response unavailable');
+    const data: unknown = await response.json();
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Invalid gateway response');
+    return data;
+  } catch {
+    throw new AppError(502, 'Couldn’t verify payment with SSLCommerz.');
+  }
+}
+
+export async function verifySslcommerzPayment(transactionId: unknown, validationId: unknown) {
+  if (typeof transactionId !== 'string' || !/^CP-[a-f0-9]{24}$/.test(transactionId) ||
+      typeof validationId !== 'string' || !/^[A-Za-z0-9_-]{1,50}$/.test(validationId)) return false;
+
+  const attempt = await Payment.findOne({ transactionId }).lean();
+  if (!attempt) return false;
+  if (attempt.status === 'PAID') return attempt.validationId === validationId;
+  if (attempt.status !== 'PENDING') return false;
+
+  const data = await requestGatewayValidation(validationId);
+  const amount = typeof data.amount === 'string' || typeof data.amount === 'number' ? String(data.amount) : '';
+  const [whole = '', fraction = ''] = amount.split('.');
+  const minorUnits = Number(whole + fraction.padEnd(2, '0'));
+  if ((data.status !== 'VALID' && data.status !== 'VALIDATED') ||
+      data.tran_id !== transactionId || data.val_id !== validationId ||
+      data.currency !== attempt.currency || data.currency_type !== attempt.currency ||
+      !/^\d+(\.\d{1,2})?$/.test(amount) || !Number.isSafeInteger(minorUnits) || minorUnits !== attempt.amount ||
+      (data.risk_level !== '0' && data.risk_level !== 0)) return false;
+
+  const paidAt = new Date();
+  return Booking.db.transaction(async (session) => {
+    const payment = await Payment.updateOne(
+      { _id: attempt._id, status: 'PENDING' },
+      { $set: { status: 'PAID', paidAt, validationId } },
+      { session },
+    );
+    if (!payment.matchedCount) {
+      return Boolean(await Payment.exists({ _id: attempt._id, status: 'PAID', validationId }).session(session));
+    }
+
+    const booking = await Booking.updateOne(
+      { _id: attempt.bookingId, bookingStatus: 'COMPLETED', paymentStatus: { $in: ['PENDING', 'FAILED'] },
+        totalAmount: attempt.amount },
+      { $set: { paymentStatus: 'PAID', paidAt } },
+      { session },
+    );
+    if (!booking.matchedCount) throw new AppError(409, 'The payment no longer matches an unpaid booking.');
+    return true;
+  });
 }

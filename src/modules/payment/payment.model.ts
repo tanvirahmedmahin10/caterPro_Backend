@@ -8,6 +8,8 @@ export interface IPayment {
   status: 'PENDING' | 'PAID' | 'FAILED' | 'REFUNDED';
   sessionKey?: string;
   checkoutUrl?: string;
+  validationId?: string;
+  paidAt?: Date;
 }
 
 const paymentSchema = new Schema<IPayment>({
@@ -18,6 +20,8 @@ const paymentSchema = new Schema<IPayment>({
   status: { type: String, enum: ['PENDING', 'PAID', 'FAILED', 'REFUNDED'], default: 'PENDING', required: true },
   sessionKey: String,
   checkoutUrl: String,
+  validationId: { type: String, unique: true, sparse: true },
+  paidAt: Date,
 }, { timestamps: true, versionKey: false });
 
 // Failed initialization attempts stay in history without blocking a later attempt.

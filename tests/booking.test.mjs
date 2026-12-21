@@ -15,6 +15,7 @@ test('bookings validate the event, freeze package data, and scope reads by role'
     NODE_ENV: 'test', DATABASE_URL: 'mongodb://localhost/test', CLIENT_ORIGIN: origin,
     BETTER_AUTH_URL: base, BETTER_AUTH_SECRET: randomBytes(32).toString('hex'),
     SSLCOMMERZ_IS_SANDBOX: 'true', SSLCOMMERZ_STORE_ID: 'fixture-store', SSLCOMMERZ_STORE_PASSWORD: 'fixture-password',
+    SSLCOMMERZ_IPN_URL: `${base}/api/v1/payments/sslcommerz/ipn`,
   });
 
   const { default: createApp } = await import('../src/app.ts');
@@ -363,19 +364,18 @@ test('bookings validate the event, freeze package data, and scope reads by role'
     assert.equal(resolved.totalAmount, booking.totalAmount);
     assert.equal((await request('PATCH', issuePath, admin, resolve)).status, 409);
   });
-  await t.test('checkout reserves the saved total and reuses the gateway session', async (checkoutTest) => {
+  await t.test('checkout reserves the saved total and only verified payments settle bookings', async (checkoutTest) => {
     const attempts = [];
     checkoutTest.mock.method(Payment, 'findOne', (filter) => ({
-      lean: async () => attempts.find(row => String(filter.bookingId) === String(row.bookingId) &&
-        filter.status.$in.includes(row.status)),
+      lean: async () => attempts.find(row => matches(row, filter)),
     }));
     checkoutTest.mock.method(Payment, 'create', async (fields) => {
       const payment = new Payment(fields);
       await payment.validate();
       attempts.push(payment.toObject());
     });
-    checkoutTest.mock.method(Payment, 'updateOne', async (filter, changes) => {
-      const attempt = attempts.find(row => row.transactionId === filter.transactionId && row.status === filter.status);
+    const paymentWrite = checkoutTest.mock.method(Payment, 'updateOne', async (filter, changes) => {
+      const attempt = attempts.find(row => matches(row, filter));
       if (!attempt) return { matchedCount: 0 };
       Object.assign(attempt, changes.$set);
       return { matchedCount: 1 };
@@ -383,9 +383,15 @@ test('bookings validate the event, freeze package data, and scope reads by role'
     const originalFetch = globalThis.fetch;
     const hosted = 'https://sandbox.sslcommerz.com/gwprocess/v4/gw.php?session=test';
     const calls = [];
+    const validationCalls = [];
     let gatewayOnline = true;
+    let validationResult;
     checkoutTest.mock.method(globalThis, 'fetch', (url, options) => {
       if (!String(url).includes('sandbox.sslcommerz.com')) return originalFetch(url, options);
+      if (String(url).includes('/validator/')) {
+        validationCalls.push(new URL(url));
+        return validationResult ? Promise.resolve(Response.json(validationResult)) : Promise.reject(new Error('timeout'));
+      }
       calls.push(options.body);
       if (!gatewayOnline) return Promise.reject(new Error('timeout'));
       return Promise.resolve(Response.json({ status: 'SUCCESS', sessionkey: 'session-test', GatewayPageURL: hosted }));
@@ -411,15 +417,24 @@ test('bookings validate the event, freeze package data, and scope reads by role'
     assert.equal(calls[0].get('cus_postcode'), '1000');
     assert.equal(calls[0].get('num_of_item'), '1');
     assert.equal(calls[0].get('tran_id'), attempts[0].transactionId);
+    assert.equal(calls[0].get('ipn_url'), process.env.SSLCOMMERZ_IPN_URL);
     assert.equal((await request('POST', checkout, customer)).status, 200);
     assert.equal(calls.length, 1);
 
-    const browserReturn = await fetch(`${base}/api/v1/payments/sslcommerz/success`, {
-      method: 'POST', redirect: 'manual', headers: { origin: 'https://sandbox.sslcommerz.com' },
-      body: new URLSearchParams({ status: 'VALID', tran_id: attempts[0].transactionId }),
+    const notify = (callback, fields) => fetch(`${base}/api/v1/payments/sslcommerz/${callback}`, {
+        method: 'POST', redirect: 'manual', headers: { origin: 'https://sandbox.sslcommerz.com' },
+        body: new URLSearchParams({ status: 'VALID', tran_id: attempts[0].transactionId, ...fields }),
     });
-    assert.equal(browserReturn.status, 303);
-    assert.equal(browserReturn.headers.get('location'), `${origin}/dashboard/customer/bookings?checkout=returned`);
+    const expectResult = async (callback, page, fields) => {
+      const browserReturn = await notify(callback, fields);
+      assert.equal(browserReturn.status, 303);
+      assert.equal(browserReturn.headers.get('location'), `${origin}/payments/${page}`);
+    };
+    await expectResult('success', 'pending');
+    await expectResult('fail', 'failed', { val_id: 'fixture-validation' });
+    await expectResult('cancel', 'cancelled', { val_id: 'fixture-validation' });
+    assert.equal((await notify('ipn', { status: 'CANCELLED', val_id: 'fixture-validation' })).status, 200);
+    assert.equal(validationCalls.length, 0);
     assert.equal(records[0].paymentStatus, 'PENDING');
     assert.equal(attempts[0].status, 'PENDING');
 
@@ -428,6 +443,68 @@ test('bookings validate the event, freeze package data, and scope reads by role'
     assert.equal((await request('POST', `/${second._id}/payments`, otherCustomer)).status, 502);
     assert.equal((await request('POST', `/${second._id}/payments`, otherCustomer)).status, 409);
     assert.equal(calls.length, 2);
+
+    const session = {};
+    const transaction = checkoutTest.mock.method(Booking.db, 'transaction', async (settle) => {
+      const before = { ...attempts[0] };
+      try {
+        return await settle(session);
+      } catch (error) {
+        attempts[0] = before;
+        throw error;
+      }
+    });
+    const bookingWrite = checkoutTest.mock.method(Booking, 'updateOne', async (filter, changes, options) => {
+      assert.equal(options.session, session);
+      const record = records.find(row => matches(row, filter));
+      if (!record) return { matchedCount: 0 };
+      Object.assign(record, changes.$set);
+      return { matchedCount: 1 };
+    });
+    const fields = { val_id: 'fixture-validation' };
+    const verified = {
+      status: 'VALID', tran_id: attempts[0].transactionId, val_id: fields.val_id,
+      amount: '10000.00', currency: 'BDT', currency_type: 'BDT', risk_level: '0',
+    };
+    assert.equal((await notify('ipn', fields)).status, 502);
+    await expectResult('success', 'pending', fields);
+    for (const mismatch of [
+      { status: 'FAILED' }, { status: 'CANCELLED' }, { tran_id: attempts[1].transactionId },
+      { val_id: 'other-validation' }, { amount: '9999.99' }, { currency: 'USD' },
+      { currency_type: 'USD' }, { risk_level: '1' },
+    ]) {
+      validationResult = { ...verified, ...mismatch };
+      await expectResult('success', 'pending', { ...fields, amount: verified.amount });
+    }
+    assert.equal(transaction.mock.callCount(), 0);
+
+    validationResult = verified;
+    records[0].totalAmount += 1;
+    await expectResult('success', 'pending', fields);
+    assert.equal(attempts[0].status, 'PENDING');
+    assert.equal(records[0].paymentStatus, 'PENDING');
+    records[0].totalAmount -= 1;
+
+    validationResult = { ...verified, status: 'VALIDATED' };
+    assert.equal((await notify('ipn', fields)).status, 200);
+    const validationRequest = validationCalls.at(-1);
+    assert.equal(validationRequest.pathname, '/validator/api/validationserverAPI.php');
+    assert.equal(validationRequest.searchParams.get('val_id'), fields.val_id);
+    assert.equal(validationRequest.searchParams.get('store_id'), 'fixture-store');
+    assert.equal(paymentWrite.mock.calls.at(-1).arguments[2].session, session);
+    assert.equal(attempts[0].status, 'PAID');
+    assert.equal(attempts[0].validationId, fields.val_id);
+    assert.ok(attempts[0].paidAt instanceof Date);
+    assert.equal(records[0].paidAt, attempts[0].paidAt);
+    const customerBookings = await request('GET', '', customer);
+    assert.equal((await customerBookings.json()).data.find(row => row._id === booking._id).paymentStatus, 'PAID');
+
+    await expectResult('success', 'success', fields);
+    await expectResult('success', 'pending', { val_id: 'different-validation' });
+    assert.equal((await notify('ipn', fields)).status, 200);
+    assert.equal(transaction.mock.callCount(), 2);
+    assert.equal(bookingWrite.mock.callCount(), 2);
+    assert.equal((await request('POST', checkout, customer)).status, 409);
   });
   manager.user.active = false;
   assert.equal((await request('GET', '', manager)).status, 403);

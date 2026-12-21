@@ -20,7 +20,7 @@ export default function createApp(auth?: ReturnType<typeof createAuth>) {
     });
     next();
   });
-  // The gateway returns by cross-site form POST. These routes only redirect.
+  // SSLCommerz sends cross-site form posts that do not use a customer session.
   if (auth) app.use('/api/v1/payments/sslcommerz', createSslcommerzReturnRoutes());
   app.use(cors({
     credentials: true,

@@ -1,14 +1,12 @@
-import { Router } from 'express';
-import env from '../../config/env.js';
+import { Router, urlencoded } from 'express';
+import { handlePaymentNotification, redirectToPaymentResult, returnFromSuccessfulCheckout } from './payment.controller.js';
 
 export function createSslcommerzReturnRoutes() {
   const router = Router();
-  for (const result of ['success', 'fail', 'cancel']) {
-    router.post(`/${result}`, (_req, res) => {
-      // Browser returns are navigation only. They are not proof of payment.
-      res.set('Cache-Control', 'no-store');
-      res.redirect(303, new URL('/dashboard/customer/bookings?checkout=returned', env.CLIENT_ORIGIN).href);
-    });
-  }
+  const parseGatewayForm = urlencoded({ extended: false, limit: '16kb' });
+  router.post('/success', parseGatewayForm, returnFromSuccessfulCheckout);
+  router.post('/fail', (_req, res) => redirectToPaymentResult(res, 'failed'));
+  router.post('/cancel', (_req, res) => redirectToPaymentResult(res, 'cancelled'));
+  router.post('/ipn', parseGatewayForm, handlePaymentNotification);
   return router;
 }
