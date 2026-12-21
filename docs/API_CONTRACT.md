@@ -111,14 +111,14 @@ Business success returns {success, message, data, meta?} with {page, limit, tota
 
 Sign in with `POST /api/auth/sign-in/email` and retain the Better Auth session cookie. With that cookie, call `GET /api/auth/token`. Send both the retained cookie and `Authorization: Bearer {{token}}` on each booking request.
 
-Send `POST {{baseUrl}}/api/v1/bookings` as a customer with an eligible `packageId` from the public catalog. Replace the example date with a future Asia/Dhaka calendar date in `YYYY-MM-DD` format.
+Send `POST {{baseUrl}}/api/v1/bookings` as a customer with an eligible `packageId` from the public catalog. Use a future calendar date and time in Asia/Dhaka in `YYYY-MM-DDTHH:mm` format. Date-only `YYYY-MM-DD` requests are also accepted and stored as midnight in Dhaka.
 
 ```json
 {
   "packageId": "{{packageId}}",
   "eventName": "Family wedding",
   "eventType": "Wedding",
-  "eventDate": "2027-06-15",
+  "eventDate": "2027-06-15T18:30",
   "eventLocation": "Dhaka",
   "guestCount": 100,
   "contactNumber": "01700123456",

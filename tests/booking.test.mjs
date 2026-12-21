@@ -53,7 +53,8 @@ test('bookings validate the event, freeze package data, and scope reads by role'
     minimumGuestCount: 20, pricePerPerson: 50000, isVisible: true, isAvailable: true,
     menuItems: [{ name: 'Pilaf', category: 'Main', description: 'Rice and vegetables' }],
   };
-  const eventDate = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+  const eventDay = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+  const eventDate = `${eventDay}T18:30`;
   const input = {
     packageId: item._id, eventName: ' Family wedding ', eventType: 'Wedding',
     eventDate, eventLocation: 'Dhaka', guestCount: 20, contactNumber: '01700-123456',
@@ -102,6 +103,7 @@ test('bookings validate the event, freeze package data, and scope reads by role'
     { pricePerPerson: 1 }, { totalAmount: 0 }, { bookingStatus: 'CONFIRMED' },
     { paymentStatus: 'PAID' }, { bookingId: 'client-id' }, { statusHistory: [] }, { packageSnapshot: {} },
     { eventDate: '2099-02-30' }, { eventDate: '2000-01-01' }, { eventDate: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date()) },
+    { eventDate: `${eventDay}T24:00` }, { eventDate: `${eventDay}T18:60` }, { eventDate: `${eventDate}Z` },
     { eventLocation: ' ' }, { eventType: '' }, { eventName: '' }, { packageId: 'invalid' },
     { contactNumber: 'not-a-phone' }, { guestCount: 0 }, { guestCount: 20.5 }, { guestCount: '20' },
     { specialInstructions: null },
@@ -134,14 +136,15 @@ test('bookings validate the event, freeze package data, and scope reads by role'
   assert.equal(booking.statusHistory[0].status, 'PENDING');
   assert.equal(booking.statusHistory[0].updatedBy, customer.user.id);
   assert.equal(booking.eventName, 'Family wedding');
-  assert.equal(booking.eventDate, new Date(`${eventDate}T00:00:00+06:00`).toISOString());
+  assert.equal(booking.eventDate, new Date(`${eventDate}:00+06:00`).toISOString());
   assert.equal(booking.contactNumber, '01700123456');
   assert.equal(booking.packageSnapshot.category, category.name);
   assert.equal(booking.packageSnapshot.menuItems[0].name, 'Pilaf');
-  const secondResponse = await request('POST', '', otherCustomer, input);
+  const secondResponse = await request('POST', '', otherCustomer, { ...input, eventDate: eventDay });
   assert.equal(secondResponse.status, 201);
   const { data: second } = await secondResponse.json();
   assert.notEqual(second.bookingId, booking.bookingId);
+  assert.equal(second.eventDate, new Date(`${eventDay}T00:00:00+06:00`).toISOString());
 
   item.pricePerPerson = 80000;
   item.menuItems[0].name = 'Changed menu';

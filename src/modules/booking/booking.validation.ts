@@ -17,11 +17,13 @@ function readText(value: unknown, maxLength: number) {
 }
 
 function readEventDate(value: unknown) {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
-  const utcDate = new Date(value);
-  if (Number.isNaN(utcDate.getTime()) || utcDate.toISOString().slice(0, 10) !== value) return null;
-  if (value <= dhakaDate.format(new Date())) return null;
-  return new Date(`${value}T00:00:00+06:00`);
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}(?:T(?:[01]\d|2[0-3]):[0-5]\d)?$/.test(value)) return null;
+  const date = value.slice(0, 10);
+  const time = value.length === 10 ? '00:00' : value.slice(11);
+  const utcDate = new Date(date);
+  if (Number.isNaN(utcDate.getTime()) || utcDate.toISOString().slice(0, 10) !== date) return null;
+  if (date <= dhakaDate.format(new Date())) return null;
+  return new Date(`${date}T${time}:00+06:00`);
 }
 
 export function bookingCreate({ body }: { body: unknown }): BookingInput | null {
