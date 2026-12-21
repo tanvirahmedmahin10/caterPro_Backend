@@ -36,6 +36,7 @@ Business prefix /api/v1. All paths below are relative except Better Auth. Public
 | POST /bookings/:id/reviews | Implemented. C own completed and paid booking. One review per booking |
 | GET /reviews | Implemented. Latest six published testimonials. Public |
 | GET /analytics/overview | Implemented. C self, M own, A platform. Returns metrics for the role in the authenticated session |
+| POST /chats | Implemented. C only. Accepts JSON `{ "text": "..." }` with 1 to 4000 characters after trimming. Returns `{ "message": "..." }` with a single Gemini reply. Returns 400 for invalid text, 502 for a failed or empty reply, and 503 when Gemini is unconfigured |
 | POST /assistant/messages | Proposed C only, bounded message and event preferences, return verified package IDs and explanation or no match |
 
 ## Query and response rules

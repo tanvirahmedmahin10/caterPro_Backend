@@ -8,6 +8,7 @@ Express validates settings at startup, restricts CORS to the configured client a
 - Customers can pay for their own completed bookings through SSLCommerz sandbox checkout. Successful gateway notifications are verified server-side before the payment and booking are marked paid in a MongoDB transaction.
 - Customers can publish one rating and written review per completed and paid booking. The homepage shows up to six recent public testimonials.
 - Dashboard analytics summaries are available through one role-scoped backend endpoint. Revenue uses verified settlements, and monthly totals use Asia/Dhaka time.
+- The customer dashboard sends chat messages to Gemini through `POST /api/v1/chats`. Each request is independent, and the page holds the visible conversation. Catalog-backed answers are pending.
 - The frontend landing page links to login and public customer registration. Better Auth handles email and password, cookie sessions, JWTs and logout. Google and email ownership verification are pending.
 - Role and activity checks protect the backend auth access endpoints. The first admin can be initialized from the backend terminal. Sign-in resolves the role on the server and opens the corresponding dashboard.
 - Admins can use separate manager and customer directories to list accounts, search, inspect details, and change roles. They can also create managers and change manager activity. Deactivation revokes manager sessions and blocks sign-in.

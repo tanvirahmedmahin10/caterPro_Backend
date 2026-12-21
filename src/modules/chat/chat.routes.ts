@@ -1,12 +1,22 @@
 import { Router } from "express";
 import { getGeminiKey } from "../../config/env.js";
 import { GoogleGenAI } from "@google/genai";
+import type { createAuth } from '../auth/auth.config.js';
+import { requireRole, requireUser } from '../auth/auth.middleware.js';
+import { createChat } from './chat.controller.js';
 
-export const chatRouter=Router()
-const env=getGeminiKey()
-const ai = new GoogleGenAI({apiKey:env.gemini_api_key});
+export function createChatRoutes(auth: ReturnType<typeof createAuth>) {
+    const chatRouter = Router();
+    chatRouter.post('/', requireUser(auth), requireRole('CUSTOMER'), createChat);
+    chatRouter.use(demoRoutes);
+    return chatRouter;
+}
 
-chatRouter.get('/general',async(req,res)=>{
+const demoRoutes = Router();
+const env = getGeminiKey();
+const ai = new GoogleGenAI({ apiKey: env.gemini_api_key });
+
+demoRoutes.get('/general',async(req,res)=>{
     const interaction = await ai.interactions.create({
         model:env.gemini_model as string,
         input:'how earth rotates'
@@ -17,7 +27,7 @@ chatRouter.get('/general',async(req,res)=>{
     })
 })
 
-chatRouter.get("/stream", async(req, res) => {
+demoRoutes.get("/stream", async(req, res) => {
   res.setHeader("Content-Type", "text/plain");
  const stream = await ai.interactions.create({
         model:env.gemini_model as string,

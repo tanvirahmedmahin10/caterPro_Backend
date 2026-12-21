@@ -7,7 +7,7 @@ import { createCategoryRoutes } from '../modules/category/category.route.js';
 import { createPackageRoutes } from '../modules/package/package.route.js';
 import { reviewRoutes } from '../modules/review/review.route.js';
 import { createAnalyticsRoutes } from '../modules/analytics/analytics.route.js';
-import { chatRouter } from '../modules/chat/chat.routes.js';
+import { createChatRoutes } from '../modules/chat/chat.routes.js';
 
 export default function createRoutes(auth?: ReturnType<typeof createAuth>) {
   const router = Router();
@@ -21,7 +21,7 @@ export default function createRoutes(auth?: ReturnType<typeof createAuth>) {
     const packages = createPackageRoutes(auth);
     router.use('/packages', packages.catalog);
     router.use('/management/packages', packages.management);
-    router.use('/chats',chatRouter)
+    router.use('/chats', createChatRoutes(auth));
   }
   return router;
 }
