@@ -1,8 +1,10 @@
-import { Types } from 'mongoose';
+import { Types, type QueryFilter } from 'mongoose';
 import AppError from '../../errors/AppError.js';
 import type { createAuth } from '../auth/auth.config.js';
 import { createPackageService } from '../package/package.service.js';
-import type { BookingActor, BookingInput, BookingStatusChange, IBooking, IStatusHistory, TBookingStatus } from './booking.interface.js';
+import type {
+  AdminBookingFilters, BookingActor, BookingInput, BookingIssueChange, BookingStatusChange, IBooking, IStatusHistory, TBookingStatus,
+} from './booking.interface.js';
 import { Booking } from './booking.model.js';
 
 const statusTransitions: Record<BookingStatusChange['status'], {
@@ -26,6 +28,24 @@ function bookingScope(actor: BookingActor) {
 
 export function createBookingService(auth: ReturnType<typeof createAuth>) {
   const packages = createPackageService(auth);
+
+  async function matchingCustomerIds(name: string) {
+    const { adapter } = await auth.$context;
+    const ids: string[] = [];
+    const limit = 100;
+    for (let offset = 0; ; offset += limit) {
+      const users = await adapter.findMany<{ id: string }>({
+        model: 'user',
+        where: [{ field: 'name', operator: 'contains', mode: 'insensitive', value: name }],
+        select: ['id'],
+        sortBy: { field: 'id', direction: 'asc' },
+        limit,
+        offset,
+      });
+      ids.push(...users.map(({ id }) => id));
+      if (users.length < limit) return ids;
+    }
+  }
 
   return {
     async createBooking(customerId: string, input: BookingInput) {
@@ -63,12 +83,43 @@ export function createBookingService(auth: ReturnType<typeof createAuth>) {
       });
     },
 
-    listBookings(actor: BookingActor) {
-      return Booking.find(bookingScope(actor)).sort({ createdAt: -1, _id: -1 }).lean();
+    async listBookings(actor: BookingActor, filters: AdminBookingFilters = {}) {
+      const query: QueryFilter<IBooking> = bookingScope(actor);
+      if (actor.role === 'ADMIN') {
+        if (filters.customerName) query.customerId = { $in: await matchingCustomerIds(filters.customerName) };
+        if (filters.managerId) query.managerId = filters.managerId;
+        if (filters.bookingStatus) query.bookingStatus = filters.bookingStatus;
+        if (filters.paymentStatus) query.paymentStatus = filters.paymentStatus;
+        if (filters.eventDate) {
+          query.eventDate = { $gte: filters.eventDate, $lt: new Date(filters.eventDate.getTime() + 86400000) };
+        }
+      }
+      const result = Booking.find(query).sort({ createdAt: -1, _id: -1 });
+      if (actor.role === 'ADMIN') result.select('+issues');
+      const bookings = await result.lean();
+      if (actor.role === 'CUSTOMER' || bookings.length === 0) return bookings;
+
+      const userIds = new Set(bookings.map(({ customerId }) => customerId));
+      if (actor.role === 'ADMIN') bookings.forEach(({ managerId }) => userIds.add(managerId));
+      const { adapter } = await auth.$context;
+      const users = await adapter.findMany<{ id: string; name: string }>({
+        model: 'user',
+        where: [{ field: 'id', operator: 'in', value: [...userIds] }],
+        select: ['id', 'name'],
+        limit: userIds.size,
+      });
+      const names = new Map(users.map(({ id, name }) => [id, name]));
+      return bookings.map((booking) => ({
+        ...booking,
+        customerName: names.get(booking.customerId),
+        ...(actor.role === 'ADMIN' && { managerName: names.get(booking.managerId) }),
+      }));
     },
 
     async getBookingById(actor: BookingActor, id: string) {
-      const booking = await Booking.findOne({ _id: id, ...bookingScope(actor) }).lean();
+      const query = Booking.findOne({ _id: id, ...bookingScope(actor) });
+      if (actor.role === 'ADMIN') query.select('+issues');
+      const booking = await query.lean();
       if (!booking) throw new AppError(404, 'Booking not found');
       return booking;
     },
@@ -99,6 +150,26 @@ export function createBookingService(auth: ReturnType<typeof createAuth>) {
       if (updated) return updated;
       if (!await Booking.exists(scope)) throw new AppError(404, 'Booking not found');
       throw new AppError(409, 'Booking status cannot be changed from its current status');
+    },
+
+    async updateIssue(actor: BookingActor, id: string, input: BookingIssueChange) {
+      if (actor.role !== 'ADMIN') throw new AppError(403, 'Only admins can manage booking issues');
+      const now = new Date();
+      const query = input.action === 'REPORT'
+        ? Booking.findOneAndUpdate(
+            { _id: id, 'issues.status': { $ne: 'OPEN' } },
+            { $push: { issues: { status: 'OPEN', note: input.note, recordedBy: actor.id, recordedAt: now } } },
+            { returnDocument: 'after', runValidators: true },
+          )
+        : Booking.findOneAndUpdate(
+            { _id: id, issues: { $elemMatch: { _id: input.issueId, status: 'OPEN' } } },
+            { $set: { 'issues.$.status': 'RESOLVED', 'issues.$.resolution': input.note, 'issues.$.resolvedBy': actor.id, 'issues.$.resolvedAt': now } },
+            { returnDocument: 'after', runValidators: true },
+          );
+      const updated = await query.select('+issues').lean();
+      if (updated) return updated;
+      if (!await Booking.exists({ _id: id })) throw new AppError(404, 'Booking not found');
+      throw new AppError(409, input.action === 'REPORT' ? 'This booking already has an open issue' : 'The issue is no longer open');
     },
   };
 }

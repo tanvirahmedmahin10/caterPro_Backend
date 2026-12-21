@@ -1,9 +1,12 @@
 import type { Request } from 'express';
 import mongoose from 'mongoose';
-import { bookingStatusTargets, type BookingInput, type BookingStatusChange } from './booking.interface.js';
+import {
+  bookingStatusTargets, type AdminBookingFilters, type BookingInput, type BookingIssueChange, type BookingStatusChange,
+} from './booking.interface.js';
 
 export type BookingLookup = { params: { id: string } };
 export type BookingStatusUpdate = BookingLookup & BookingStatusChange;
+export type BookingIssueUpdate = BookingLookup & BookingIssueChange;
 
 const dhakaDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' });
 const bookingFields = [
@@ -25,6 +28,25 @@ function readEventDate(value: unknown) {
   if (Number.isNaN(utcDate.getTime()) || utcDate.toISOString().slice(0, 10) !== date) return null;
   if (date <= dhakaDate.format(new Date())) return null;
   return new Date(`${date}T${time}:00+06:00`);
+}
+
+export function adminBookingFilters({ query }: Pick<Request, 'query'>): AdminBookingFilters | null {
+  const { customerName, managerId, eventDate, bookingStatus, paymentStatus } = query;
+  const name = customerName === undefined ? '' : readText(customerName, 100);
+  if (name === null) return null;
+  if (managerId !== undefined && (typeof managerId !== 'string' || !/^[\w-]{1,100}$/.test(managerId))) return null;
+  const status = (['PENDING', ...bookingStatusTargets] as const).find((value) => value === bookingStatus);
+  const payment = (['PENDING', 'PAID', 'FAILED', 'REFUNDED'] as const).find((value) => value === paymentStatus);
+  if ((bookingStatus !== undefined && !status) || (paymentStatus !== undefined && !payment)) return null;
+
+  let day: Date | undefined;
+  if (eventDate !== undefined) {
+    if (typeof eventDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(eventDate)) return null;
+    const utc = new Date(eventDate);
+    if (Number.isNaN(utc.getTime()) || utc.toISOString().slice(0, 10) !== eventDate) return null;
+    day = new Date(`${eventDate}T00:00:00+06:00`);
+  }
+  return { customerName: name || undefined, managerId, eventDate: day, bookingStatus: status, paymentStatus: payment };
 }
 
 export function bookingCreate({ body }: { body: unknown }): BookingInput | null {
@@ -70,4 +92,19 @@ export function bookingStatusUpdate(input: Pick<Request, 'params'> & { body: unk
 
   const reason = readText(fields.reason, 2000);
   return reason ? { ...lookup, status, reason } : null;
+}
+
+export function bookingIssueUpdate(input: Pick<Request, 'params'> & { body: unknown }): BookingIssueUpdate | null {
+  const lookup = bookingLookup(input);
+  const { body } = input;
+  if (!lookup || !body || typeof body !== 'object' || Array.isArray(body)) return null;
+  if (Object.keys(body).some((key) => key !== 'action' && key !== 'note' && key !== 'issueId')) return null;
+  const { action, note: rawNote, issueId } = body as Record<string, unknown>;
+  const note = readText(rawNote, 2000);
+  if (!note) return null;
+  if (action === 'REPORT' && issueId === undefined) return { ...lookup, action, note };
+  if (action === 'RESOLVE' && typeof issueId === 'string' && mongoose.isObjectIdOrHexString(issueId)) {
+    return { ...lookup, action, issueId, note };
+  }
+  return null;
 }

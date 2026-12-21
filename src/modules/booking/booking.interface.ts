@@ -32,6 +32,29 @@ export type TPaymentStatus =
     | "FAILED"
     | "REFUNDED";
 
+export type AdminBookingFilters = {
+    customerName?: string;
+    managerId?: string;
+    eventDate?: Date;
+    bookingStatus?: TBookingStatus;
+    paymentStatus?: TPaymentStatus;
+};
+
+export type BookingIssueChange =
+    | { action: "REPORT"; note: string }
+    | { action: "RESOLVE"; issueId: string; note: string };
+
+export interface IBookingIssue {
+    _id: Types.ObjectId;
+    status: "OPEN" | "RESOLVED";
+    note: string;
+    recordedBy: string;
+    recordedAt: Date;
+    resolution?: string;
+    resolvedBy?: string;
+    resolvedAt?: Date;
+}
+
 export interface IMenuItem {
     name: string;
     description: string;
@@ -73,6 +96,7 @@ export interface IBooking {
     bookingStatus: TBookingStatus;
     paymentStatus: TPaymentStatus;
     statusHistory: IStatusHistory[];
+    issues?: IBookingIssue[];
     rejectionReason?: string;
     cancellationReason?: string;
     completedAt?: Date;

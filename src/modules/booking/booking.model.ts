@@ -167,6 +167,19 @@ const bookingSchema = new Schema<IBooking>(
         },
         paidAt: {
             type: Date
+        },
+        issues: {
+            type: [{
+                status: { type: String, enum: ["OPEN", "RESOLVED"], required: true },
+                note: { type: String, required: true, maxlength: 2000 },
+                recordedBy: { type: String, required: true },
+                recordedAt: { type: Date, required: true },
+                resolution: { type: String, maxlength: 2000 },
+                resolvedBy: String,
+                resolvedAt: Date
+            }],
+            default: undefined,
+            select: false
         }
     },
     {

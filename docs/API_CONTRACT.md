@@ -27,9 +27,9 @@ Business prefix /api/v1. All paths below are relative except Better Auth. Public
 | PATCH /packages/:id | Implemented. M own or A any. M controls `isAvailable`. A controls `isVisible` and `isFeatured`. Ownership is immutable |
 | DELETE /packages/:id | Implemented. M own or A any. Returns 200 and preserves booking snapshots |
 | POST /bookings | Implemented. C only. Accepts packageId, eventName, eventType, eventDate, eventLocation, guestCount, contactNumber and optional specialInstructions |
-| GET /bookings, GET /bookings/:id | Implemented. C own, M captured manager, A all. Status, date and admin search filters are deferred |
+| GET /bookings, GET /bookings/:id | Implemented. C own, M captured manager, A all. Admin list supports customer name, manager, event date, booking status and payment status |
 | PATCH /bookings/:id/status | Implemented. C can cancel their own pending bookings. M can accept, reject, or advance their assigned bookings through the stages below |
-| PATCH /bookings/:id/issue | A only, provisional until allowed report handling actions and audit requirements are approved. No arbitrary status or payment override |
+| PATCH /bookings/:id/issue | Implemented. Admin only. Record and resolve a report on the booking with an audit trail |
 | POST /bookings/:id/payments | C own completed unsettled booking, reserve or reuse checkout. No amount input |
 | POST /payments/webhook | Provider only, provider-specific authentication and server verification. Browser return only reads status. Adapt callback routes to selected gateway |
 | GET /payments, GET /payments/:id | C own, M related booking, A all. Filter status and booking. Show method, amount, transaction ID, status and permitted party information |
@@ -129,6 +129,12 @@ Send `POST {{baseUrl}}/api/v1/bookings` as a customer with an eligible `packageI
 Creation returns 201. The server captures the package and category details, manager, unit price, total in BDT minor units, and initial pending statuses. A hidden or unavailable package returns 404, as does a package linked to an inactive category or manager. A count below the package minimum or an invalid event returns 400.
 
 Use `GET {{baseUrl}}/api/v1/bookings` to see the current account's permitted list, newest first. Use `GET {{baseUrl}}/api/v1/bookings/{{bookingMongoId}}` for one booking. Set `bookingMongoId` from the create response's `data._id`. The separate `bookingId` is the customer-facing reference. An out-of-scope booking returns 404.
+
+Manager booking lists include `customerName` when the account is available, alongside the saved booking contact number.
+
+Admin booking lists include the customer and manager names when available. Combine filters in the list endpoint, for example `GET /api/v1/bookings?customerName=amina&managerId={{managerId}}&eventDate=2027-06-15&bookingStatus=PENDING&paymentStatus=PENDING`. Name search is case-insensitive and event dates cover the calendar day in Asia/Dhaka.
+
+Admins can record a report received through support with `PATCH /api/v1/bookings/{{bookingMongoId}}/issue` and `{"action":"REPORT","note":"Customer reported a duplicate request"}`. To resolve it, send `{"action":"RESOLVE","issueId":"{{issueId}}","note":"Verified with the customer"}` using the issue's `_id` from the response. One report can be open per booking. Resolved reports remain in the admin-only history, with the responsible admin and timestamps. Issue actions do not change the booking status, payment status or price.
 
 Send `PATCH {{baseUrl}}/api/v1/bookings/{{bookingMongoId}}/status` with the same session cookie and bearer token. Each successful update returns 200 with the updated booking.
 

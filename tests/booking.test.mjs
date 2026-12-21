@@ -66,7 +66,11 @@ test('bookings validate the event, freeze package data, and scope reads by role'
     ...(body && { body: JSON.stringify(body) }),
   });
 
-  const matches = (row, query) => Object.entries(query).every(([key, value]) => String(row[key]) === String(value));
+  const matches = (row, query) => Object.entries(query).every(([key, value]) => {
+    if (value?.$in) return value.$in.includes(row[key]);
+    if (value?.$gte) return row[key] >= value.$gte && row[key] < value.$lt;
+    return String(row[key]) === String(value);
+  });
   let packageExists = true;
   const findPackage = t.mock.method(Package, 'findOne', (query) => ({
     lean: async () => packageExists && matches(item, query) ? item : null,
@@ -81,12 +85,26 @@ test('bookings validate the event, freeze package data, and scope reads by role'
     records.push(booking.toObject());
     return records.at(-1);
   });
-  const readList = t.mock.method(Booking, 'find', (query) => ({
-    sort: () => ({ lean: async () => records.filter(row => matches(row, query)) }),
-  }));
-  const readDetail = t.mock.method(Booking, 'findOne', (query) => ({
-    lean: async () => records.find(row => matches(row, query)) ?? null,
-  }));
+  function readQuery(read) {
+    let includeIssues = false;
+    const project = (row) => {
+      if (!row || includeIssues) return row;
+      const { issues, ...booking } = row;
+      return booking;
+    };
+    return {
+      sort() { return this; },
+      select(projection) { includeIssues = projection === '+issues'; return this; },
+      async lean() {
+        const result = read();
+        return Array.isArray(result) ? result.map(project) : project(result);
+      },
+    };
+  }
+  const readList = t.mock.method(Booking, 'find', (query) =>
+    readQuery(() => records.filter(row => matches(row, query))));
+  const readDetail = t.mock.method(Booking, 'findOne', (query) =>
+    readQuery(() => records.find(row => matches(row, query)) ?? null));
 
   assert.ok(Booking.schema.indexes().some(([keys, options]) => keys.bookingId === 1 && options.unique));
   assert.equal((await request('POST', '', undefined, input)).status, 401);
@@ -154,9 +172,13 @@ test('bookings validate the event, freeze package data, and scope reads by role'
     [customer, [booking._id]], [otherCustomer, [second._id]], [manager, [booking._id, second._id]],
     [otherManager, []], [admin, [booking._id, second._id]],
   ]) {
-    const list = await request('GET', '?customerId=forged&managerId=forged', who);
+    const list = await request('GET', who === admin ? '' : '?customerId=forged&managerId=forged', who);
     assert.equal(list.status, 200);
-    assert.deepEqual((await list.json()).data.map(row => row._id), ids);
+    const { data: rows } = await list.json();
+    assert.deepEqual(rows.map(row => row._id), ids);
+    assert.deepEqual(rows.map(row => row.customerName),
+      who === manager || who === admin ? ['customer', 'other-customer'] : ids.map(() => undefined));
+    if (who === admin) assert.deepEqual(rows.map(row => row.managerName), ['manager', 'manager']);
   }
   for (const who of [otherCustomer, otherManager]) {
     assert.equal((await request('GET', path, who)).status, 404);
@@ -171,6 +193,21 @@ test('bookings validate the event, freeze package data, and scope reads by role'
   }
   assert.equal((await request('GET', '/' + booking.bookingId, customer)).status, 400);
   assert.equal((await request('PATCH', path, admin, { bookingStatus: 'CONFIRMED' })).status, 404);
+  const adminQuery = new URLSearchParams({
+    customerName: 'OTHER-CUST', managerId: manager.user.id, eventDate: eventDay, bookingStatus: 'PENDING', paymentStatus: 'PENDING',
+  });
+  const filtered = await request('GET', '?' + adminQuery, admin);
+  assert.equal(filtered.status, 200);
+  assert.deepEqual((await filtered.json()).data.map(row => row._id), [second._id]);
+  assert.deepEqual(readList.mock.calls.at(-1).arguments[0], {
+    customerId: { $in: [otherCustomer.user.id] }, managerId: manager.user.id,
+    eventDate: { $gte: new Date(second.eventDate), $lt: new Date(Date.parse(second.eventDate) + 86400000) },
+    bookingStatus: 'PENDING', paymentStatus: 'PENDING',
+  });
+  assert.deepEqual((await (await request('GET', '?customerName=missing', admin)).json()).data, []);
+  for (const query of ['eventDate=2099-02-30', 'paymentStatus=invalid', 'bookingStatus=PENDING&bookingStatus=COMPLETED']) {
+    assert.equal((await request('GET', '?' + query, admin)).status, 400);
+  }
   await t.test('booking status changes are scoped and atomic', async (statusTest) => {
     const update = statusTest.mock.method(Booking, 'findOneAndUpdate', (query, changes, options) => ({
       lean: async () => {
@@ -266,6 +303,63 @@ test('bookings validate the event, freeze package data, and scope reads by role'
     const outcomes = await Promise.all([change(toRace._id, manager, accept), change(toRace._id, customer, cancel)]);
     assert.deepEqual(outcomes.map(result => result.status).sort(), [200, 409]);
     assert.equal(records.at(-1).statusHistory.length, 2);
+  });
+  await t.test('only admins can record and resolve private booking issues', async (issueTest) => {
+    assert.equal(Booking.schema.path('issues').options.select, false);
+    const issueId = '507f1f77bcf86cd799439099';
+    const issuePath = `${path}/issue`;
+    const report = { action: 'REPORT', note: ' Suspected duplicate request. ' };
+    const resolve = { action: 'RESOLVE', issueId, note: 'Verified with the customer.' };
+    issueTest.mock.method(Booking, 'exists', async (query) => records.find(row => matches(row, query)));
+    const write = issueTest.mock.method(Booking, 'findOneAndUpdate', (filter, changes) => readQuery(() => {
+      const row = records.find(candidate => matches(candidate, { _id: filter._id }));
+      if (!row) return null;
+      if (changes.$push) {
+        assert.deepEqual(filter['issues.status'], { $ne: 'OPEN' });
+        if (row.issues?.some(issue => issue.status === 'OPEN')) return null;
+        (row.issues ??= []).push({ _id: issueId, ...changes.$push.issues });
+      } else {
+        const issue = row.issues?.find(candidate => matches(candidate, filter.issues.$elemMatch));
+        if (!issue) return null;
+        for (const [field, value] of Object.entries(changes.$set)) {
+          assert.ok(field.startsWith('issues.$.'));
+          issue[field.slice('issues.$.'.length)] = value;
+        }
+      }
+      return row;
+    }));
+    assert.equal((await request('PATCH', issuePath, undefined, report)).status, 401);
+    for (const actor of [customer, manager]) {
+      assert.equal((await request('PATCH', issuePath, actor, report)).status, 403);
+    }
+    for (const payload of [
+      { action: 'REPORT', note: ' ' }, { ...report, pricePerPerson: 1 },
+      { ...resolve, issueId: 'invalid' }, { ...resolve, paymentStatus: 'PAID' },
+    ]) {
+      assert.equal((await request('PATCH', issuePath, admin, payload)).status, 400);
+    }
+    assert.equal(write.mock.callCount(), 0);
+    const response = await request('PATCH', issuePath, admin, report);
+    assert.equal(response.status, 200);
+    const { data: reported } = await response.json();
+    assert.equal(reported.issues[0].status, 'OPEN');
+    assert.equal(reported.issues[0].note, 'Suspected duplicate request.');
+    assert.equal(reported.issues[0].recordedBy, admin.user.id);
+    assert.equal((await request('PATCH', issuePath, admin, report)).status, 409);
+    assert.equal((await (await request('GET', path, customer)).json()).data.issues, undefined);
+    assert.equal((await (await request('GET', path, manager)).json()).data.issues, undefined);
+    assert.equal((await (await request('GET', path, admin)).json()).data.issues[0].status, 'OPEN');
+
+    const closed = await request('PATCH', issuePath, admin, resolve);
+    assert.equal(closed.status, 200);
+    const { data: resolved } = await closed.json();
+    assert.equal(resolved.issues[0].status, 'RESOLVED');
+    assert.equal(resolved.issues[0].resolution, resolve.note);
+    assert.equal(resolved.issues[0].resolvedBy, admin.user.id);
+    assert.equal(resolved.bookingStatus, 'COMPLETED');
+    assert.equal(resolved.paymentStatus, 'PENDING');
+    assert.equal(resolved.totalAmount, booking.totalAmount);
+    assert.equal((await request('PATCH', issuePath, admin, resolve)).status, 409);
   });
   manager.user.active = false;
   assert.equal((await request('GET', '', manager)).status, 403);
