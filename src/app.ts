@@ -7,6 +7,7 @@ import { createAuthHandler } from './modules/auth/auth.route.js';
 import globalErrorHandler from './middlewares/globalErrorHandler.js';
 import AppError from './errors/AppError.js';
 import sendResponse from './utils/sendResponse.js';
+import { createSslcommerzReturnRoutes } from './modules/payment/payment.route.js';
 
 export default function createApp(auth?: ReturnType<typeof createAuth>) {
   const app = express();
@@ -19,6 +20,8 @@ export default function createApp(auth?: ReturnType<typeof createAuth>) {
     });
     next();
   });
+  // The gateway returns by cross-site form POST. These routes only redirect.
+  if (auth) app.use('/api/v1/payments/sslcommerz', createSslcommerzReturnRoutes());
   app.use(cors({
     credentials: true,
     origin(origin, callback) {

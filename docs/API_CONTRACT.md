@@ -30,7 +30,7 @@ Business prefix /api/v1. All paths below are relative except Better Auth. Public
 | GET /bookings, GET /bookings/:id | Implemented. C own, M captured manager, A all. Admin list supports customer name, manager, event date, booking status and payment status |
 | PATCH /bookings/:id/status | Implemented. C can cancel their own pending bookings. M can accept, reject, or advance their assigned bookings through the stages below |
 | PATCH /bookings/:id/issue | Implemented. Admin only. Record and resolve a report on the booking with an audit trail |
-| POST /bookings/:id/payments | C own completed unsettled booking, reserve or reuse checkout. No amount input |
+| POST /bookings/:id/payments | Implemented. C own completed, unpaid booking. Reserve or reuse an SSLCommerz sandbox checkout and return `data.checkoutUrl`. No amount input |
 | POST /payments/webhook | Provider only, provider-specific authentication and server verification. Browser return only reads status. Adapt callback routes to selected gateway |
 | GET /payments, GET /payments/:id | C own, M related booking, A all. Filter status and booking. Show method, amount, transaction ID, status and permitted party information |
 | POST /bookings/:id/reviews | C own completed service, text only, payment gate pending |
@@ -150,6 +150,14 @@ Send `PATCH {{baseUrl}}/api/v1/bookings/{{bookingMongoId}}/status` with the same
 | Assigned manager | IN_PROGRESS | `{"status":"COMPLETED"}` |
 
 The optional `reason` is accepted only for rejection or cancellation. A status request with extra fields returns 400. A disallowed role returns 403, an out-of-scope booking returns 404, and a transition from the wrong current state returns 409. Completion records `completedAt` and leaves the payment status pending.
+
+### SSLCommerz sandbox checkout
+
+Set `SSLCOMMERZ_IS_SANDBOX=true`, `SSLCOMMERZ_STORE_ID` and `SSLCOMMERZ_STORE_PASSWORD` in the backend environment. Restart the backend. The success, failure and cancellation return URLs default to `/api/v1/payments/sslcommerz/{success,fail,cancel}` on `BETTER_AUTH_URL`. Set explicit return URLs if the API uses a different public origin.
+
+For a completed unpaid booking, send `POST /api/v1/bookings/{{bookingMongoId}}/payments` with the customer's session cookie and bearer token. Omit the request body. The server reserves a pending Payment with the frozen total in minor units, sends its exact BDT decimal equivalent to SSLCommerz, and returns the hosted URL. Repeated requests reuse a saved checkout URL. A definite initialization rejection allows a later attempt. An unknown outcome keeps its reservation pending to avoid a second charge attempt.
+
+Browser returns redirect to My Bookings. This step implements sandbox initialization and redirection. Payment verification and IPN settlement are deferred. The booking payment status stays pending.
 
 ## State and financial invariants
 

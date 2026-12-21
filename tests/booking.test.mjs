@@ -14,11 +14,13 @@ test('bookings validate the event, freeze package data, and scope reads by role'
   Object.assign(process.env, {
     NODE_ENV: 'test', DATABASE_URL: 'mongodb://localhost/test', CLIENT_ORIGIN: origin,
     BETTER_AUTH_URL: base, BETTER_AUTH_SECRET: randomBytes(32).toString('hex'),
+    SSLCOMMERZ_IS_SANDBOX: 'true', SSLCOMMERZ_STORE_ID: 'fixture-store', SSLCOMMERZ_STORE_PASSWORD: 'fixture-password',
   });
 
   const { default: createApp } = await import('../src/app.ts');
   const { createAuth } = await import('../src/modules/auth/auth.config.ts');
   const { Booking } = await import('../src/modules/booking/booking.model.ts');
+  const { Payment } = await import('../src/modules/payment/payment.model.ts');
   const { Category } = await import('../src/modules/category/category.model.ts');
   const { Package } = await import('../src/modules/package/package.model.ts');
   const data = { user: [], account: [], session: [], verification: [], jwks: [] };
@@ -360,6 +362,72 @@ test('bookings validate the event, freeze package data, and scope reads by role'
     assert.equal(resolved.paymentStatus, 'PENDING');
     assert.equal(resolved.totalAmount, booking.totalAmount);
     assert.equal((await request('PATCH', issuePath, admin, resolve)).status, 409);
+  });
+  await t.test('checkout reserves the saved total and reuses the gateway session', async (checkoutTest) => {
+    const attempts = [];
+    checkoutTest.mock.method(Payment, 'findOne', (filter) => ({
+      lean: async () => attempts.find(row => String(filter.bookingId) === String(row.bookingId) &&
+        filter.status.$in.includes(row.status)),
+    }));
+    checkoutTest.mock.method(Payment, 'create', async (fields) => {
+      const payment = new Payment(fields);
+      await payment.validate();
+      attempts.push(payment.toObject());
+    });
+    checkoutTest.mock.method(Payment, 'updateOne', async (filter, changes) => {
+      const attempt = attempts.find(row => row.transactionId === filter.transactionId && row.status === filter.status);
+      if (!attempt) return { matchedCount: 0 };
+      Object.assign(attempt, changes.$set);
+      return { matchedCount: 1 };
+    });
+    const originalFetch = globalThis.fetch;
+    const hosted = 'https://sandbox.sslcommerz.com/gwprocess/v4/gw.php?session=test';
+    const calls = [];
+    let gatewayOnline = true;
+    checkoutTest.mock.method(globalThis, 'fetch', (url, options) => {
+      if (!String(url).includes('sandbox.sslcommerz.com')) return originalFetch(url, options);
+      calls.push(options.body);
+      if (!gatewayOnline) return Promise.reject(new Error('timeout'));
+      return Promise.resolve(Response.json({ status: 'SUCCESS', sessionkey: 'session-test', GatewayPageURL: hosted }));
+    });
+
+    const checkout = `${path}/payments`;
+    assert.equal((await request('POST', checkout)).status, 401);
+    assert.equal((await request('POST', checkout, manager)).status, 403);
+    assert.equal((await request('POST', checkout, otherCustomer)).status, 404);
+    assert.equal((await request('POST', checkout, customer, { amount: 1 })).status, 400);
+    assert.equal((await request('POST', `/${second._id}/payments`, otherCustomer)).status, 409);
+    assert.equal(calls.length, 0);
+
+    const started = await request('POST', checkout, customer);
+    assert.equal(started.status, 200);
+    assert.deepEqual((await started.json()).data, { checkoutUrl: hosted });
+    assert.equal(attempts.length, 1);
+    assert.equal(attempts[0].amount, booking.totalAmount);
+    assert.equal(attempts[0].status, 'PENDING');
+    assert.equal(attempts[0].sessionKey, 'session-test');
+    assert.equal(calls[0].get('total_amount'), '10000.00');
+    assert.equal(calls[0].get('cus_city'), 'Dhaka');
+    assert.equal(calls[0].get('cus_postcode'), '1000');
+    assert.equal(calls[0].get('num_of_item'), '1');
+    assert.equal(calls[0].get('tran_id'), attempts[0].transactionId);
+    assert.equal((await request('POST', checkout, customer)).status, 200);
+    assert.equal(calls.length, 1);
+
+    const browserReturn = await fetch(`${base}/api/v1/payments/sslcommerz/success`, {
+      method: 'POST', redirect: 'manual', headers: { origin: 'https://sandbox.sslcommerz.com' },
+      body: new URLSearchParams({ status: 'VALID', tran_id: attempts[0].transactionId }),
+    });
+    assert.equal(browserReturn.status, 303);
+    assert.equal(browserReturn.headers.get('location'), `${origin}/dashboard/customer/bookings?checkout=returned`);
+    assert.equal(records[0].paymentStatus, 'PENDING');
+    assert.equal(attempts[0].status, 'PENDING');
+
+    gatewayOnline = false;
+    records[1].bookingStatus = 'COMPLETED';
+    assert.equal((await request('POST', `/${second._id}/payments`, otherCustomer)).status, 502);
+    assert.equal((await request('POST', `/${second._id}/payments`, otherCustomer)).status, 409);
+    assert.equal(calls.length, 2);
   });
   manager.user.active = false;
   assert.equal((await request('GET', '', manager)).status, 403);

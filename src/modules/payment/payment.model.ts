@@ -1,0 +1,29 @@
+import mongoose, { Schema, type Types } from 'mongoose';
+
+export interface IPayment {
+  bookingId: Types.ObjectId;
+  transactionId: string;
+  amount: number;
+  currency: 'BDT';
+  status: 'PENDING' | 'PAID' | 'FAILED' | 'REFUNDED';
+  sessionKey?: string;
+  checkoutUrl?: string;
+}
+
+const paymentSchema = new Schema<IPayment>({
+  bookingId: { type: Schema.Types.ObjectId, ref: 'Booking', required: true, immutable: true },
+  transactionId: { type: String, required: true, unique: true, immutable: true },
+  amount: { type: Number, required: true, min: 1, validate: Number.isSafeInteger, immutable: true },
+  currency: { type: String, enum: ['BDT'], default: 'BDT', required: true, immutable: true },
+  status: { type: String, enum: ['PENDING', 'PAID', 'FAILED', 'REFUNDED'], default: 'PENDING', required: true },
+  sessionKey: String,
+  checkoutUrl: String,
+}, { timestamps: true, versionKey: false });
+
+// Failed initialization attempts stay in history without blocking a later attempt.
+paymentSchema.index({ bookingId: 1 }, {
+  unique: true,
+  partialFilterExpression: { status: { $in: ['PENDING', 'PAID', 'REFUNDED'] } },
+});
+
+export const Payment = mongoose.model<IPayment>('Payment', paymentSchema);
