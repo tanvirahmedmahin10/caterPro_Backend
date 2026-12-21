@@ -191,10 +191,74 @@ test('public signup, role guards, and admin role changes enforce authorization',
   const { token: managerToken } = await (await request('token', { headers: { origin, cookie: managerCookie } })).json();
   const managerAuth = { cookie: managerCookie, authorization: `Bearer ${managerToken}` };
   assert.equal((await access('manager', managerAuth)).status, 204);
+  await t.test('profiles update only the authenticated account and publish manager business details', async (profileTest) => {
+    const customerCookie = sessionCookie(applicantSignup);
+    const { token: customerToken } = await (await request('token', { headers: { origin, cookie: customerCookie } })).json();
+    const customerAuth = { cookie: customerCookie, authorization: `Bearer ${customerToken}` };
+    const userProfile = (headers, body) => fetch(`${baseURL}/api/v1/users/me`, {
+      method: body === undefined ? 'GET' : 'PATCH',
+      headers: { origin, ...headers, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+
+    assert.equal((await userProfile({})).status, 401);
+    assert.equal((await userProfile({ cookie, authorization })).status, 403);
+    assert.equal((await userProfile(customerAuth, { businessName: 'Invalid business' })).status, 403);
+    for (const body of [
+      { id: manager.id, name: 'Overwrite manager' }, { email: 'new@example.test' },
+      { name: 'New name', role: 'ADMIN' }, { active: false }, { name: ' ' },
+      { phoneNumber: 'phone' }, { image: 'javascript:alert(1)' }, { image: 'http://user:pass@example.test/a' },
+    ]) {
+      assert.equal((await userProfile(customerAuth, body)).status, 400);
+    }
+    const customerImage = 'https://example.test/profile.jpg';
+    const customerSaved = await userProfile(customerAuth, {
+      name: ' Updated Customer ', phoneNumber: '01700-123456', image: customerImage,
+    });
+    assert.equal(customerSaved.status, 200);
+    const expectedCustomer = { name: 'Updated Customer', email: applicant.email, phoneNumber: '01700123456', image: customerImage };
+    assert.deepEqual((await customerSaved.json()).data, expectedCustomer);
+    assert.deepEqual((await (await userProfile(customerAuth)).json()).data, expectedCustomer);
+    assert.equal(data.user.find(user => user.id === manager.id).name, managerForm.name);
+
+    const business = {
+      businessName: 'Fresh Table Catering', businessDescription: 'Buffet service for private events',
+      businessPhone: '+880 1700 123457', businessAddress: 'Dhaka', businessImage: 'https://example.test/business.jpg',
+    };
+    const saved = await userProfile(managerAuth, { ...business, name: 'Updated Manager' });
+    assert.equal(saved.status, 200);
+    const { data: businessProfile } = await saved.json();
+    assert.equal(businessProfile.businessPhone, '+8801700123457');
+    assert.equal(businessProfile.email, manager.email);
+    assert.equal((await (await userProfile(managerAuth)).json()).data.businessName, business.businessName);
+
+    const { Category } = await import('../src/modules/category/category.model.ts');
+    const { Package } = await import('../src/modules/package/package.model.ts');
+    const packageId = '507f1f77bcf86cd799439012';
+    const categoryId = '507f1f77bcf86cd799439011';
+    profileTest.mock.method(Category, 'findOne', () => ({
+      select: () => ({ lean: async () => ({ name: 'Weddings' }) }),
+    }));
+    profileTest.mock.method(Package, 'findOne', () => ({
+      lean: async () => ({ _id: packageId, managerId: manager.id, categoryId }),
+    }));
+    const details = () => fetch(`${baseURL}/api/v1/packages/${packageId}`);
+    const published = await details();
+    assert.equal(published.status, 200);
+    assert.deepEqual((await published.json()).data.manager, {
+      name: 'Updated Manager', ...business, businessPhone: '+8801700123457',
+    });
+    assert.equal((await userProfile(managerAuth, { businessPhone: '', businessImage: '' })).status, 200);
+    const { data: cleared } = await (await details()).json();
+    assert.equal(cleared.manager.businessPhone, '');
+    assert.equal(cleared.manager.businessImage, '');
+    assert.equal(data.user.find(user => user.id === manager.id).role, 'MANAGER');
+  });
   assert.equal((await setActivity(manager.id, false, managerAuth)).status, 403);
   assert.equal((await setActivity(manager.id, 'false')).status, 400);
   assert.equal((await setActivity(manager.id, false)).status, 200);
   assert.equal((await access('manager', managerAuth)).status, 401);
+  assert.equal((await fetch(`${baseURL}/api/v1/users/me`, { headers: { origin, ...managerAuth } })).status, 401);
   assert.equal((await signIn(managerCredentials)).status, 403);
   assert.equal((await setActivity(manager.id, true)).status, 200);
   assert.equal((await access('manager', managerAuth)).status, 401);

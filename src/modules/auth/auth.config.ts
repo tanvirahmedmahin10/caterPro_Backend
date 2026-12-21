@@ -80,10 +80,14 @@ export function createAuth(database: BetterAuthOptions['database']) {
   });
 }
 
+export function normalizePhoneNumber(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length > 30) return null;
+  const phone = value.trim().replace(/[ ().-]/g, '');
+  return /^\+?\d{7,15}$/.test(phone) ? phone : null;
+}
+
 function validatePhone(value: unknown): string {
-  if (typeof value === 'string' && value.length <= 30) {
-    const phone = value.trim().replace(/[ ().-]/g, '');
-    if (/^\+?\d{7,15}$/.test(phone)) return phone;
-  }
-  throw new APIError('BAD_REQUEST', { message: 'Enter a valid phone number.' });
+  const phone = normalizePhoneNumber(value);
+  if (!phone) throw new APIError('BAD_REQUEST', { message: 'Enter a valid phone number.' });
+  return phone;
 }

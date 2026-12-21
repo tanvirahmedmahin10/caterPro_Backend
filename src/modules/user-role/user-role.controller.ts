@@ -3,6 +3,21 @@ import AppError from '../../errors/AppError.js';
 import sendResponse from '../../utils/sendResponse.js';
 import { userRoles } from '../auth/auth.config.js';
 import type { createUserRoleService } from './user-role.service.js';
+import { profileDetails, type createProfileService } from './profile.service.js';
+import type { ProfileChanges } from './profile.validation.js';
+
+export const getProfile: RequestHandler = (_req, res) => {
+  const user = res.locals.user;
+  sendResponse(res, 200, 'Profile retrieved', profileDetails(user, user.role));
+};
+
+export function updateProfile(service: ReturnType<typeof createProfileService>): RequestHandler {
+  return async (_req, res) => {
+    const { id, role } = res.locals.user;
+    const changes = res.locals.validated as ProfileChanges;
+    sendResponse(res, 200, 'Profile updated', await service.update(id, role, changes));
+  };
+}
 
 function parseEmail(value: unknown): string {
   const email = typeof value === 'string' ? value.trim().toLowerCase() : '';
