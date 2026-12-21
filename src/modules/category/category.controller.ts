@@ -11,6 +11,11 @@ const list: RequestHandler = async (_req, res) => {
   sendResponse(res, 200, 'Categories listed', await categoryService.list(res.locals.validated as CategoryList));
 };
 
+const listOptions: RequestHandler = async (_req, res) => {
+  const { includeInactive } = res.locals.validated as Pick<CategoryList, 'includeInactive'>;
+  sendResponse(res, 200, 'Category options listed', await categoryService.listOptions(includeInactive));
+};
+
 const lookup: RequestHandler = async (_req, res) => {
   sendResponse(res, 200, 'Category found', await categoryService.lookup(res.locals.validated as CategoryLookup));
 };
@@ -26,4 +31,4 @@ const remove: RequestHandler = async (_req, res) => {
   sendResponse(res, 200, 'Category deleted');
 };
 
-export const categoryController = { create, list, lookup, update, remove };
+export const categoryController = { create, list, listOptions, lookup, update, remove };

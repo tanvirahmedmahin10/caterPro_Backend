@@ -221,6 +221,7 @@ test('public signup, role guards, and admin role changes enforce authorization',
 
   await t.test('category validation and admin guards apply before persistence', async (categoryTest) => {
     const { categoryService } = await import('../src/modules/category/category.service.ts');
+    const { Category } = await import('../src/modules/category/category.model.ts');
     const id = '507f1f77bcf86cd799439011';
     const input = { name: 'Wedding Catering', description: 'Menus for wedding receptions.', image: 'https://example.com/wedding.jpg' };
     const row = { _id: id, ...input, isActive: true };
@@ -229,6 +230,16 @@ test('public signup, role guards, and admin role changes enforce authorization',
     const lookup = categoryTest.mock.method(categoryService, 'lookup', async () => row);
     const update = categoryTest.mock.method(categoryService, 'update', async (_id, changes) => ({ ...row, ...changes }));
     const remove = categoryTest.mock.method(categoryService, 'remove', async () => undefined);
+    const activeOption = { _id: id, name: input.name, isActive: true };
+    const inactiveOption = { _id: '507f1f77bcf86cd799439012', name: 'Archived', isActive: false };
+    const findOptions = categoryTest.mock.method(Category, 'find', (filter) => ({
+      select(fields) {
+        assert.equal(fields, '_id name isActive');
+        return this;
+      },
+      sort() { return this; },
+      async lean() { return filter.isActive ? [activeOption] : [inactiveOption, activeOption]; },
+    }));
     const adminHeaders = { cookie, authorization };
     const call = (method, path = '', body, headers = {}) => fetch(`${baseURL}/api/v1/categories${path}`, {
       method,
@@ -242,6 +253,16 @@ test('public signup, role guards, and admin role changes enforce authorization',
     assert.equal((await call('GET', '?limit=101')).status, 400);
     assert.equal((await call('GET', '?includeInactive=yes')).status, 400);
     assert.equal((await call('GET', '?includeInactive=true')).status, 401);
+    const publicOptions = await call('GET', '/options');
+    assert.equal(publicOptions.status, 200);
+    assert.deepEqual((await publicOptions.json()).data, [activeOption]);
+    assert.deepEqual(findOptions.mock.calls[0].arguments, [{ isActive: true }]);
+    assert.equal((await call('GET', '/options?includeInactive=yes')).status, 400);
+    assert.equal((await call('GET', '/options?includeInactive=true')).status, 401);
+    const adminOptions = await call('GET', '/options?includeInactive=true', undefined, adminHeaders);
+    assert.equal(adminOptions.status, 200);
+    assert.deepEqual((await adminOptions.json()).data, [inactiveOption, activeOption]);
+    assert.deepEqual(findOptions.mock.calls[1].arguments, [{}]);
     assert.equal((await call('GET', `/${id}`, undefined, adminHeaders)).status, 200);
     assert.deepEqual(lookup.mock.calls[0].arguments, [{ id, includeInactive: false }]);
     assert.equal((await call('GET', '?includeInactive=true&page=2&limit=5', undefined, adminHeaders)).status, 200);
@@ -255,6 +276,7 @@ test('public signup, role guards, and admin role changes enforce authorization',
       assert.equal((await call(method, path, body, applicantAuth)).status, 403);
     }
     assert.equal((await call('GET', '?includeInactive=true', undefined, applicantAuth)).status, 403);
+    assert.equal((await call('GET', '/options?includeInactive=true', undefined, applicantAuth)).status, 403);
     assert.equal((await call('POST', '', { ...input, image: 'javascript:alert(1)' }, adminHeaders)).status, 400);
     assert.equal((await call('POST', '', { ...input, image: 'http:example.com' }, adminHeaders)).status, 400);
     assert.equal((await call('POST', '', { ...input, name: ' ' }, adminHeaders)).status, 400);

@@ -15,6 +15,7 @@ Business prefix /api/v1. All paths below are relative except Better Auth. Public
 | POST /users/managers | Implemented. A only. Creates an active manager with name, email, phone number and initial password |
 | PATCH /users/managers/:id/activity | Implemented. A only. Accepts boolean `active`. Deactivation revokes sessions and blocks sign-in |
 | GET /categories | Implemented. Public active categories. Paginated with `page` and `limit`. `includeInactive=true` requires A |
+| GET /categories/options | Category dropdown options with `_id`, `name`, and `isActive`. Public active categories. `includeInactive=true` requires A |
 | GET /categories/:id | Implemented. Public active category details. `includeInactive=true` requires A |
 | POST /categories | Implemented. A only. Requires `name`, `description`, and an HTTP(S) `image` URL. `isActive` defaults to true |
 | PATCH /categories/:id | Implemented. A only. Accepts a nonempty subset of `name`, `description`, `image`, and `isActive` |
@@ -56,7 +57,7 @@ Set `baseUrl` to `http://localhost:8000`. For admin requests, send `POST {{baseU
 | GET | `{{baseUrl}}/api/v1/categories/{{categoryId}}?includeInactive=true` | |
 | DELETE | `{{baseUrl}}/api/v1/categories/{{categoryId}}` | |
 
-Set `categoryId` from `data._id` in the create response. List responses contain `data.categories`, `data.total`, `data.page`, and `data.limit`. A duplicate name returns 409, even if the capitalization differs. Public lookups return 404 after deactivation. Admins can still read those records with `includeInactive=true` on either GET route.
+Set `categoryId` from `data._id` in the create response. The paginated list returns `data.categories`, `data.total`, `data.page`, and `data.limit`. The options endpoint returns an array in `data`. A duplicate name returns 409, even if the capitalization differs. Public lookups return 404 after deactivation. Admins can still read those records with `includeInactive=true`.
 
 ### Package requests in Postman
 

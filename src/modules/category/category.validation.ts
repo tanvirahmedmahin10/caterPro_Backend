@@ -50,14 +50,20 @@ function parsePositiveInteger(value: unknown): number | null {
   return Number.isSafeInteger(number) ? number : null;
 }
 
-export function categoryList({ query }: Pick<Request, 'query'>): CategoryList | null {
+export function categoryOptions({ query }: Pick<Request, 'query'>) {
   const includeInactive = parseIncludeInactive(query.includeInactive);
+  return includeInactive === null ? null : { includeInactive };
+}
+
+export function categoryList(input: Pick<Request, 'query'>): CategoryList | null {
+  const options = categoryOptions(input);
+  const { query } = input;
   const page = query.page === undefined ? 1 : parsePositiveInteger(query.page);
   const limit = query.limit === undefined ? 12 : parsePositiveInteger(query.limit);
   const validPagination = page !== null && limit !== null && limit <= 100 &&
     Number.isSafeInteger((page - 1) * limit);
-  if (includeInactive === null || !validPagination) return null;
-  return { includeInactive, page, limit };
+  if (!options || !validPagination) return null;
+  return { ...options, page, limit };
 }
 
 export function categoryId({ params }: Pick<Request, 'params'>): { id: string } | null {

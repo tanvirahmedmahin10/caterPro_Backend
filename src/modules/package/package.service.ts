@@ -47,19 +47,18 @@ export function createPackageService(auth: ReturnType<typeof createAuth>) {
   return {
     create(actor: PackageActor, input: PackageInput) {
       checkPublicationFields(actor, input);
-      return categoryService.withActiveCategory(input.categoryId, () => Package.create({ ...input, managerId: actor.id }));
+      const packageData = { ...input, managerId: actor.id };
+      return categoryService.withActiveCategory(input.categoryId, () => Package.create(packageData));
     },
 
     async listPublic({ search, categoryId, minPrice, maxPrice, sort, page, limit }: PackageListQuery) {
       const filter: QueryFilter<IPackage> = await publicPackages(categoryId);
       if (search) filter.name = nameSearch(search);
 
-      if (minPrice !== undefined || maxPrice !== undefined) {
-        filter.pricePerPerson = {
-          ...(minPrice !== undefined && { $gte: minPrice }),
-          ...(maxPrice !== undefined && { $lte: maxPrice }),
-        };
-      }
+      const priceRange: { $gte?: number; $lte?: number } = {};
+      if (minPrice !== undefined) priceRange.$gte = minPrice;
+      if (maxPrice !== undefined) priceRange.$lte = maxPrice;
+      if (minPrice !== undefined || maxPrice !== undefined) filter.pricePerPerson = priceRange;
 
       const orders: Record<string, Record<string, SortOrder>> = {
         priceAsc: { pricePerPerson: 1, _id: 1 },
@@ -68,9 +67,10 @@ export function createPackageService(auth: ReturnType<typeof createAuth>) {
         default: { _id: 1 },
       };
       const order = orders[sort ?? 'default'];
+      const skip = (page - 1) * limit;
 
       const [packages, total] = await Promise.all([
-        Package.find(filter).sort(order).skip((page - 1) * limit).limit(limit).lean(),
+        Package.find(filter).sort(order).skip(skip).limit(limit).lean(),
         Package.countDocuments(filter),
       ]);
       return { packages, meta: { page, limit, total, totalPages: Math.ceil(total / limit) } };
@@ -117,20 +117,24 @@ export function createPackageService(auth: ReturnType<typeof createAuth>) {
 
     async update(actor: PackageActor, id: string, changes: PackageUpdate) {
       checkPublicationFields(actor, changes);
-      const write = () => Package.findOneAndUpdate(
-        { _id: id, ...managedBy(actor) },
+      const filter = { _id: id, ...managedBy(actor) };
+      const updatePackage = () => Package.findOneAndUpdate(
+        filter,
         { $set: changes },
         { returnDocument: 'after', runValidators: true },
       ).lean().exec();
-      const updated = changes.categoryId ? await categoryService.withActiveCategory(changes.categoryId, write) : await write();
+      const updated = changes.categoryId
+        ? await categoryService.withActiveCategory(changes.categoryId, updatePackage)
+        : await updatePackage();
       if (!updated) throw new AppError(404, 'Package not found');
       return updated;
     },
 
     async remove(actor: PackageActor, id: string) {
       // Booking records retain their own package snapshot and price.
-      const result = await Package.deleteOne({ _id: id, ...managedBy(actor) });
-      if (result.deletedCount === 0) throw new AppError(404, 'Package not found');
+      const filter = { _id: id, ...managedBy(actor) };
+      const { deletedCount } = await Package.deleteOne(filter);
+      if (deletedCount === 0) throw new AppError(404, 'Package not found');
     },
   };
 }

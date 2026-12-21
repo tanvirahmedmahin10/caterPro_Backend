@@ -4,7 +4,7 @@ import validateRequest from '../../middlewares/validateRequest.js';
 import type { createAuth } from '../auth/auth.config.js';
 import { requireRole, requireUser } from '../auth/auth.middleware.js';
 import { categoryController } from './category.controller.js';
-import { categoryCreate, categoryId, categoryList, categoryLookup, categoryPatch } from './category.validation.js';
+import { categoryCreate, categoryId, categoryList, categoryLookup, categoryOptions, categoryPatch } from './category.validation.js';
 
 const publicOnly: RequestHandler = (_req, res, next) => {
   if (res.locals.validated.includeInactive) return next('route');
@@ -26,6 +26,8 @@ export function createCategoryRoutes(auth?: ReturnType<typeof createAuth>) {
 
   router.get('/', validateRequest(categoryList), publicOnly, categoryController.list);
   router.get('/', ...admin, categoryController.list);
+  router.get('/options', validateRequest(categoryOptions), publicOnly, categoryController.listOptions);
+  router.get('/options', ...admin, categoryController.listOptions);
   router.get('/:id', validateRequest(categoryLookup), publicOnly, categoryController.lookup);
   router.get('/:id', ...admin, categoryController.lookup);
 

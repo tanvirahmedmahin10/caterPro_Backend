@@ -30,6 +30,11 @@ export const categoryService = {
     return { categories, total, page, limit };
   },
 
+  listOptions(includeInactive: boolean) {
+    const filter = includeInactive ? {} : { isActive: true };
+    return Category.find(filter).select('_id name isActive').sort({ name: 1, _id: 1 }).lean();
+  },
+
   async lookup({ id, includeInactive }: CategoryLookup) {
     const category = await Category.findOne(includeInactive ? { _id: id } : { _id: id, isActive: true }).lean();
     if (!category) throw new AppError(404, 'Category not found');
