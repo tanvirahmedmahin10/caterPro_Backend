@@ -2,6 +2,7 @@ import { Types, type QueryFilter } from 'mongoose';
 import AppError from '../../errors/AppError.js';
 import type { createAuth } from '../auth/auth.config.js';
 import { createPackageService } from '../package/package.service.js';
+import { withPaymentRecordStatus } from '../payment/payment.service.js';
 import { reviewedBookingIds } from '../review/review.service.js';
 import type {
   AdminBookingFilters, BookingActor, BookingInput, BookingIssueChange, BookingStatusChange, IBooking, IStatusHistory, TBookingStatus,
@@ -102,7 +103,8 @@ export function createBookingService(auth: ReturnType<typeof createAuth>) {
         const eligible = bookings.filter(({ bookingStatus, paymentStatus }) =>
           bookingStatus === 'COMPLETED' && paymentStatus === 'PAID');
         const reviewed = await reviewedBookingIds(eligible.map(({ _id }) => _id));
-        return bookings.map((booking) => ({ ...booking, hasReview: reviewed.has(String(booking._id)) }));
+        const customerBookings = bookings.map((booking) => ({ ...booking, hasReview: reviewed.has(String(booking._id)) }));
+        return withPaymentRecordStatus(customerBookings);
       }
       if (!bookings.length) return bookings;
 
@@ -128,6 +130,7 @@ export function createBookingService(auth: ReturnType<typeof createAuth>) {
       if (actor.role === 'ADMIN') query.select('+issues');
       const booking = await query.lean();
       if (!booking) throw new AppError(404, 'Booking not found');
+      if (actor.role === 'CUSTOMER') return (await withPaymentRecordStatus([booking]))[0];
       return booking;
     },
 

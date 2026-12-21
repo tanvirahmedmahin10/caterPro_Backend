@@ -31,3 +31,8 @@ paymentSchema.index({ bookingId: 1 }, {
 });
 
 export const Payment = mongoose.model<IPayment>('Payment', paymentSchema);
+
+export const verifiedPaymentFilter = {
+  status: 'PAID', currency: 'BDT', amount: { $gt: 0 },
+  validationId: { $type: 'string', $ne: '' }, paidAt: { $type: 'date' },
+} as const;

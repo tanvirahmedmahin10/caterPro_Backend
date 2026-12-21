@@ -77,6 +77,13 @@ test('bookings validate the event, freeze package data, and scope reads by role'
     return String(row[key]) === String(value);
   });
   const reviews = [];
+  const verifiedRecords = new Set();
+  t.mock.method(Payment, 'distinct', async (field, filter) => {
+    assert.equal(field, 'bookingId');
+    assert.equal(filter.status, 'PAID');
+    assert.deepEqual(filter.validationId, { $type: 'string', $ne: '' });
+    return filter.bookingId.$in.filter(id => verifiedRecords.has(String(id)));
+  });
   t.mock.method(Review, 'distinct', async (field, { bookingId: { $in: ids } }) => {
     assert.equal(field, 'bookingId');
     return reviews.filter(row => ids.some(id => String(id) === String(row.bookingId))).map(row => row.bookingId);
@@ -503,14 +510,25 @@ test('bookings validate the event, freeze package data, and scope reads by role'
     assert.equal(attempts[0].validationId, fields.val_id);
     assert.ok(attempts[0].paidAt instanceof Date);
     assert.equal(records[0].paidAt, attempts[0].paidAt);
-    const customerBookings = await request('GET', '', customer);
-    assert.equal((await customerBookings.json()).data.find(row => row._id === booking._id).paymentStatus, 'PAID');
+    verifiedRecords.add(booking._id);
+    const getOwnedBooking = async () => {
+      const response = await request('GET', '', customer);
+      return (await response.json()).data.find(row => row._id === booking._id);
+    };
+    const paidBooking = await getOwnedBooking();
+    assert.equal(paidBooking.paymentStatus, 'PAID');
+    assert.equal(paidBooking.paymentRecordMissing, undefined);
 
     await expectResult('success', 'success', fields);
     await expectResult('success', 'pending', { val_id: 'different-validation' });
     assert.equal((await notify('ipn', fields)).status, 200);
     assert.equal(transaction.mock.callCount(), 2);
     assert.equal(bookingWrite.mock.callCount(), 2);
+    verifiedRecords.delete(booking._id);
+    assert.equal((await getOwnedBooking()).paymentRecordMissing, true);
+    const detail = await request('GET', path, customer);
+    assert.equal((await detail.json()).data.paymentRecordMissing, true);
+    assert.equal(records[0].paymentStatus, 'PAID');
     assert.equal((await request('POST', checkout, customer)).status, 409);
   });
   await t.test('eligible customers publish one review per booking and public readers see only recent testimonials', async (reviewTest) => {
@@ -608,7 +626,7 @@ test('bookings validate the event, freeze package data, and scope reads by role'
       }
       return { exec: async () => empty ? [{ totals: [] }] : [{
         totals: [{ totalBookings: 6, pendingRequests: 2, confirmedBookings: 1, completedEvents: 3, completedAwaitingPayment: 2 }],
-        recentBookings: [{ bookingId: booking.bookingId }],
+        recentBookings: [{ _id: booking._id, bookingId: booking.bookingId, paymentStatus: 'PAID' }],
         bookingStatusDistribution: [{ status: 'COMPLETED', count: 3 }],
         popularPackages: [{ packageId: item._id, packageName: item.name, bookingCount: 6 }],
       }] };
@@ -628,7 +646,7 @@ test('bookings validate the event, freeze package data, and scope reads by role'
       else assert.deepEqual(facets.monthlyRevenue[0].$group._id, { $dateToString: {
         date: '$paidAt', format: '%Y-%m', timezone: 'Asia/Dhaka',
       } });
-      return { exec: async () => empty ? [{ totals: [] }] : [{
+      return { exec: async () => empty || expectedScope.customerId ? [{ totals: [] }] : [{
         totals: [{ amount: 525000, count: 1 }], monthlyRevenue: [{ month: '2027-02', amount: 525000 }],
       }] };
     });
@@ -653,7 +671,9 @@ test('bookings validate the event, freeze package data, and scope reads by role'
     expectedScope = { customerId: customer.user.id };
     assert.deepEqual(await overview(customer, `?customerId=${otherCustomer.user.id}&role=ADMIN`), {
       currency: 'BDT', totalBookings: 6, pendingRequests: 2, confirmedBookings: 1,
-      completedEvents: 3, totalAmountPaid: 525000, recentBookings: [{ bookingId: booking.bookingId }],
+      completedEvents: 3, totalAmountPaid: 0, recentBookings: [{
+        _id: booking._id, bookingId: booking.bookingId, paymentStatus: 'PAID', paymentRecordMissing: true,
+      }],
     });
     assert.equal(packageAggregate.mock.callCount(), 0);
 

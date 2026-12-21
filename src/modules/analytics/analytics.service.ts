@@ -2,7 +2,8 @@ import type { PipelineStage, QueryFilter, Types } from 'mongoose';
 import type { BookingActor, IBooking, TBookingStatus } from '../booking/booking.interface.js';
 import { Booking } from '../booking/booking.model.js';
 import { Package } from '../package/package.model.js';
-import { Payment } from '../payment/payment.model.js';
+import { Payment, verifiedPaymentFilter } from '../payment/payment.model.js';
+import { withPaymentRecordStatus } from '../payment/payment.service.js';
 
 const recentBookingLimit = 5;
 const popularPackageLimit = 5;
@@ -95,10 +96,7 @@ function getRevenueBreakdown(scope: QueryFilter<IBooking>, includeMonthly: boole
   }
 
   return Payment.aggregate<RevenueBreakdown>([
-    { $match: {
-      status: 'PAID', currency: 'BDT', amount: { $gt: 0 },
-      validationId: { $type: 'string', $ne: '' }, paidAt: { $type: 'date' },
-    } },
+    { $match: verifiedPaymentFilter },
     { $lookup: {
       from: Booking.collection.name, localField: 'bookingId', foreignField: '_id', as: 'booking',
       pipeline: [{ $match: scope }, { $project: { _id: 1 } }],
@@ -154,7 +152,7 @@ export async function getDashboardAnalytics(actor: BookingActor) {
       pendingRequests: bookingTotals?.pendingRequests ?? 0,
       confirmedBookings: bookingTotals?.confirmedBookings ?? 0,
       totalAmountPaid: paymentTotals?.amount ?? 0,
-      recentBookings: bookings[0]?.recentBookings ?? [],
+      recentBookings: await withPaymentRecordStatus(bookings[0]?.recentBookings ?? []),
     };
   }
 

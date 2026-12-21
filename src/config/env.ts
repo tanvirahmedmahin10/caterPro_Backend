@@ -52,5 +52,17 @@ export function parseEnv(values: NodeJS.ProcessEnv) {
     IMGBB_API_KEY: values.IMGBB_API_KEY?.trim(),
   };
 }
+const getEnvValue=(key:string)=>{
 
+  const value=process.env[key]
+  return value
+}
+
+export const getGeminiKey=()=>{
+  const values={
+    gemini_api_key:getEnvValue('GEMINI_API_KEY'),
+    gemini_model:getEnvValue('GEMINI_AI_MODEL')
+  }
+  return values
+}
 export default parseEnv(process.env);

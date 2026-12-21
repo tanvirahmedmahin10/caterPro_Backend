@@ -3,9 +3,24 @@ import { sslcommerzConfig } from '../../config/sslcommerz.js';
 import AppError from '../../errors/AppError.js';
 import type { IBooking } from '../booking/booking.interface.js';
 import { Booking } from '../booking/booking.model.js';
-import { Payment, type IPayment } from './payment.model.js';
+import { Payment, verifiedPaymentFilter, type IPayment } from './payment.model.js';
 
 type Customer = { id: string; name: string; email: string };
+
+export async function withPaymentRecordStatus<T extends { _id: Types.ObjectId; paymentStatus: string }>(bookings: T[]) {
+  const paidBookingIds = bookings.filter(({ paymentStatus }) => paymentStatus === 'PAID').map(({ _id }) => _id);
+  if (!paidBookingIds.length) return bookings;
+
+  const verifiedIds = await Payment.distinct('bookingId', {
+    ...verifiedPaymentFilter, bookingId: { $in: paidBookingIds },
+  });
+  const verified = new Set(verifiedIds.map(String));
+  return bookings.map((booking) => (
+    booking.paymentStatus === 'PAID' && !verified.has(String(booking._id))
+      ? { ...booking, paymentRecordMissing: true }
+      : booking
+  ));
+}
 
 function returnCheckout(payment: IPayment) {
   if (payment.status !== 'PENDING') throw new AppError(409, 'This booking already has a payment.');

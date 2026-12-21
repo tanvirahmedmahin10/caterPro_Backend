@@ -179,6 +179,8 @@ Call `GET /api/v1/analytics/overview` with the session cookie and bearer token. 
 
 Amounts are in BDT minor units. Received revenue and transaction counts use `PAID` Payment records with a gateway validation ID and `paidAt` date, joined to their bookings. Monthly entries contain `{month, amount}` and cover months with verified payments, in Asia/Dhaka time and chronological order. A booking's saved `PAID` status alone adds no revenue.
 
+Customer booking list, detail and overview responses include `paymentRecordMissing: true` when a booking has a saved `PAID` status and its verified Payment record is missing. The customer sees **Payment record missing**. The saved status continues to prevent another checkout.
+
 Confirmed counts use current `CONFIRMED` status. Awaiting payment counts `COMPLETED` bookings whose payment status is `PENDING` or `FAILED`. Recent bookings are the five newest customer requests. Popular packages are the top five by total booking requests across all statuses, using saved package names so historical bookings still count after package removal. Per-manager totals include current manager accounts with zero bookings or inactive status. Empty counts are zero and empty series are arrays.
 
 ## State and financial invariants
