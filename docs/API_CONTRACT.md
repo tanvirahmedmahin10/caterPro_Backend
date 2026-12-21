@@ -35,7 +35,7 @@ Business prefix /api/v1. All paths below are relative except Better Auth. Public
 | GET /payments, GET /payments/:id | C own, M related booking, A all. Filter status and booking. Show method, amount, transaction ID, status and permitted party information |
 | POST /bookings/:id/reviews | Implemented. C own completed and paid booking. One review per booking |
 | GET /reviews | Implemented. Latest six published testimonials. Public |
-| GET /analytics/overview | C self, M own, A platform. Return applicable metrics and series in [requirements](REQUIREMENTS.md) |
+| GET /analytics/overview | Implemented. C self, M own, A platform. Returns metrics for the role in the authenticated session |
 | POST /assistant/messages | Proposed C only, bounded message and event preferences, return verified package IDs and explanation or no match |
 
 ## Query and response rules
@@ -166,6 +166,20 @@ Browser returns redirect to `/payments/success` after verification and settlemen
 Send `POST /api/v1/bookings/{{bookingMongoId}}/reviews` with the customer's session cookie and bearer token and `{"rating":5,"comment":"Great service!"}`. Ratings are whole numbers from 1 to 5 and comments must contain 1–1000 characters after trimming. Publishing makes the name, profile image, rating and comment public. The backend reads customer and package information from the session and booking. A completed and paid booking accepts one review. A duplicate or ineligible submission returns 409. Customer booking lists include `hasReview`.
 
 `GET /api/v1/reviews` returns up to six reviews, newest first, with only the review ID, customer name, optional profile image, rating and comment.
+
+## Dashboard analytics
+
+Call `GET /api/v1/analytics/overview` with the session cookie and bearer token. No request body or scope parameters are needed. The current role and account determine which metrics are returned.
+
+| Role | Response fields in `data` |
+| --- | --- |
+| Customer | `currency`, `totalBookings`, `pendingRequests`, `confirmedBookings`, `completedEvents`, `totalAmountPaid`, `recentBookings` |
+| Manager | `currency`, `totalPackages`, `totalBookings` (booking requests), `confirmedBookings`, `completedEvents`, `completedAwaitingPayment`, `totalRevenueReceived`, `successfulTransactions`, `monthlyRevenue`, `bookingStatusDistribution`, `popularPackages` |
+| Admin | `currency`, `totalCustomers`, `totalManagers`, `totalPackages`, `totalBookings`, `completedEvents`, `completedAwaitingPayment`, `totalRevenueReceived`, `bookingsByManager`, `monthlyRevenue` (platform-wide), `bookingStatusDistribution`, `popularPackages` |
+
+Amounts are in BDT minor units. Received revenue and transaction counts use `PAID` Payment records with a gateway validation ID and `paidAt` date, joined to their bookings. Monthly entries contain `{month, amount}` and cover months with verified payments, in Asia/Dhaka time and chronological order. A booking's saved `PAID` status alone adds no revenue.
+
+Confirmed counts use current `CONFIRMED` status. Awaiting payment counts `COMPLETED` bookings whose payment status is `PENDING` or `FAILED`. Recent bookings are the five newest customer requests. Popular packages are the top five by total booking requests across all statuses, using saved package names so historical bookings still count after package removal. Per-manager totals include current manager accounts with zero bookings or inactive status. Empty counts are zero and empty series are arrays.
 
 ## State and financial invariants
 

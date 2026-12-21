@@ -580,6 +580,113 @@ test('bookings validate the event, freeze package data, and scope reads by role'
     const latest = (await (await fetch(publicUrl)).json()).data;
     assert.deepEqual(latest.map(row => row.comment), [6, 5, 4, 3, 2, 1].map(i => `Review ${i}`));
   });
+  await t.test('dashboard analytics enforce session scope and aggregate only verified settlements', async (analyticsTest) => {
+    const requestAnalytics = (who, query = '') => fetch(`${base}/api/v1/analytics/overview${query}`, {
+      headers: { origin, ...who?.headers },
+    });
+    const overview = async (who, query) => {
+      const response = await requestAnalytics(who, query);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      return (await response.json()).data;
+    };
+    let expectedScope = {};
+    let empty = false;
+    const bookingAggregate = analyticsTest.mock.method(Booking, 'aggregate', ([match, { $facet: facets }]) => {
+      assert.deepEqual(match, { $match: expectedScope });
+      assert.deepEqual(facets.totals[0].$group.completedAwaitingPayment.$sum.$cond[0].$and, [
+        { $eq: ['$bookingStatus', 'COMPLETED'] }, { $in: ['$paymentStatus', ['PENDING', 'FAILED']] },
+      ]);
+      if (expectedScope.customerId) {
+        assert.deepEqual(facets.recentBookings[1], { $limit: 5 });
+        assert.equal(facets.recentBookings[2].$project.paymentStatus, 1);
+        assert.equal(facets.bookingStatusDistribution, undefined);
+      } else {
+        assert.equal(facets.bookingStatusDistribution[0].$group._id, '$bookingStatus');
+        assert.equal(facets.popularPackages[1].$group._id, '$packageId');
+        assert.deepEqual(facets.popularPackages[3], { $limit: 5 });
+      }
+      return { exec: async () => empty ? [{ totals: [] }] : [{
+        totals: [{ totalBookings: 6, pendingRequests: 2, confirmedBookings: 1, completedEvents: 3, completedAwaitingPayment: 2 }],
+        recentBookings: [{ bookingId: booking.bookingId }],
+        bookingStatusDistribution: [{ status: 'COMPLETED', count: 3 }],
+        popularPackages: [{ packageId: item._id, packageName: item.name, bookingCount: 6 }],
+      }] };
+    });
+    analyticsTest.mock.method(Payment, 'aggregate', ([match, { $lookup: join }, unwind, { $facet: facets }]) => {
+      assert.deepEqual(match, { $match: {
+        status: 'PAID', currency: 'BDT', amount: { $gt: 0 },
+        validationId: { $type: 'string', $ne: '' }, paidAt: { $type: 'date' },
+      } });
+      assert.equal(join.from, Booking.collection.name);
+      assert.equal(join.localField, 'bookingId');
+      assert.equal(join.foreignField, '_id');
+      assert.deepEqual(join.pipeline[0], { $match: expectedScope });
+      assert.deepEqual(unwind, { $unwind: '$booking' });
+      assert.deepEqual(facets.totals[0].$group.amount, { $sum: '$amount' });
+      if (expectedScope.customerId) assert.equal(facets.monthlyRevenue, undefined);
+      else assert.deepEqual(facets.monthlyRevenue[0].$group._id, { $dateToString: {
+        date: '$paidAt', format: '%Y-%m', timezone: 'Asia/Dhaka',
+      } });
+      return { exec: async () => empty ? [{ totals: [] }] : [{
+        totals: [{ amount: 525000, count: 1 }], monthlyRevenue: [{ month: '2027-02', amount: 525000 }],
+      }] };
+    });
+    const packageAggregate = analyticsTest.mock.method(Package, 'aggregate', (pipeline) => {
+      assert.deepEqual(pipeline, [{ $match: expectedScope }, { $count: 'count' }]);
+      return { exec: async () => empty ? [] : [{ count: 4 }] };
+    });
+    const userCollection = analyticsTest.mock.method(Booking.db, 'collection', (name) => {
+      assert.equal(name, 'user');
+      return { aggregate: ([match, { $facet: facets }]) => {
+        assert.deepEqual(match, { $match: { role: { $in: ['CUSTOMER', 'MANAGER'] } } });
+        assert.deepEqual(facets.bookingsByManager[1].$project.managerId, { $toString: '$_id' });
+        assert.equal(facets.bookingsByManager[2].$lookup.foreignField, 'managerId');
+        return { toArray: async () => [{ totals: [{ _id: 'CUSTOMER', count: 3 }, { _id: 'MANAGER', count: 2 }],
+          bookingsByManager: [{ managerId: otherManager.user.id, managerName: otherManager.user.name, bookingCount: 0 }],
+        }] };
+      } };
+    });
+
+    assert.equal((await requestAnalytics()).status, 401);
+    assert.equal(bookingAggregate.mock.callCount(), 0);
+    expectedScope = { customerId: customer.user.id };
+    assert.deepEqual(await overview(customer, `?customerId=${otherCustomer.user.id}&role=ADMIN`), {
+      currency: 'BDT', totalBookings: 6, pendingRequests: 2, confirmedBookings: 1,
+      completedEvents: 3, totalAmountPaid: 525000, recentBookings: [{ bookingId: booking.bookingId }],
+    });
+    assert.equal(packageAggregate.mock.callCount(), 0);
+
+    expectedScope = { managerId: manager.user.id };
+    const managerData = await overview(manager, `?managerId=${otherManager.user.id}`);
+    assert.equal(managerData.totalPackages, 4);
+    assert.equal(managerData.totalRevenueReceived, 525000);
+    assert.equal(managerData.successfulTransactions, 1);
+    assert.equal(managerData.completedAwaitingPayment, 2);
+    assert.equal(managerData.bookingsByManager, undefined);
+    assert.equal(userCollection.mock.callCount(), 0);
+
+    expectedScope = {};
+    const adminData = await overview(admin);
+    assert.equal(adminData.totalCustomers, 3);
+    assert.equal(adminData.totalManagers, 2);
+    assert.deepEqual(adminData.monthlyRevenue, [{ month: '2027-02', amount: 525000 }]);
+    assert.equal(adminData.bookingsByManager[0].bookingCount, 0);
+
+    expectedScope = { managerId: otherManager.user.id };
+    empty = true;
+    assert.deepEqual(await overview(otherManager), {
+      currency: 'BDT', totalBookings: 0, completedEvents: 0, totalPackages: 0, confirmedBookings: 0,
+      totalRevenueReceived: 0, successfulTransactions: 0, completedAwaitingPayment: 0,
+      monthlyRevenue: [], bookingStatusDistribution: [], popularPackages: [],
+    });
+    otherManager.user.active = false;
+    try {
+      assert.equal((await requestAnalytics(otherManager)).status, 403);
+    } finally {
+      otherManager.user.active = true;
+    }
+  });
   manager.user.active = false;
   assert.equal((await request('GET', '', manager)).status, 403);
 });
