@@ -12,6 +12,10 @@ const activeManager = [
   { field: 'active', operator: 'ne' as const, value: false },
 ];
 
+type RecommendationCandidate = Pick<IPackage,
+  '_id' | 'name' | 'description' | 'pricePerPerson' | 'minimumGuestCount' | 'menuItems' | 'additionalInformation'
+> & { categoryName: string };
+
 function managedBy(actor: PackageActor) {
   return actor.role === 'MANAGER' ? { managerId: actor.id } : {};
 }
@@ -74,6 +78,26 @@ export function createPackageService(auth: ReturnType<typeof createAuth>) {
   }
 
   return {
+    async recommendationCandidates(guestCount: number | undefined, maxPrice: number) {
+      const filter = await publicPackages();
+      return Package.aggregate([
+        { $match: {
+          ...filter,
+          pricePerPerson: { $gt: 0, $lte: maxPrice },
+          minimumGuestCount: { $gt: 0, ...(guestCount !== undefined && { $lte: guestCount }) },
+          'menuItems.0': { $exists: true },
+        } },
+        { $sort: { pricePerPerson: 1, _id: 1 } },
+        { $lookup: { from: Category.collection.name, localField: 'categoryId', foreignField: '_id', as: 'category' } },
+        { $unwind: '$category' },
+        { $match: { 'category.isActive': true } },
+        { $project: {
+          name: 1, description: 1, categoryName: '$category.name', pricePerPerson: 1, minimumGuestCount: 1,
+          'menuItems.name': 1, 'menuItems.category': 1, 'menuItems.description': 1, additionalInformation: 1,
+        } },
+      ]).cursor<RecommendationCandidate>({ batchSize: 20 });
+    },
+
     create(actor: PackageActor, input: PackageInput) {
       checkPublicationFields(actor, input);
       const packageData = { ...input, managerId: actor.id };
