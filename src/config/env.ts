@@ -50,6 +50,8 @@ export function parseEnv(values: NodeJS.ProcessEnv) {
     PORT: Number(port), NODE_ENV, DATABASE_URL, DATABASE_NAME, CLIENT_ORIGIN: url.origin,
     BETTER_AUTH_URL: authURL.origin, BETTER_AUTH_SECRET,
     IMGBB_API_KEY: values.IMGBB_API_KEY?.trim(),
+    GOOGLE_CLIENT_ID: values.GOOGLE_CLIENT_ID?.trim(),
+    GOOGLE_CLIENT_KEY: values.GOOGLE_CLIENT_KEY?.trim(),
   };
 }
 const getEnvValue=(key:string)=>{

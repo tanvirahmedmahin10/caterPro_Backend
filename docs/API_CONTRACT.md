@@ -49,6 +49,10 @@ Public package and category pagination default to page 1 and limit 12, with maxi
 
 GET /packages accepts optional `search` (case-insensitive substring of the package name), `categoryId`, inclusive `minPrice` and `maxPrice` (nonnegative integers in the same minor units as `pricePerPerson`), and `sort=priceAsc`, `sort=priceDesc`, or `sort=newest`. Pagination uses `page` and `limit`. The default order is `_id` ascending. The homepage uses `sort=newest&limit=6` for descending ObjectId order, which includes directly imported packages without timestamps. Equal prices are also ordered by `_id` ascending. The response keeps the package array in `data` and reports `meta.page`, `meta.limit`, `meta.total`, and `meta.totalPages`. The total counts public packages matching all filters before pagination.
 
+### Google sign-in
+
+Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_KEY` (the OAuth client secret) on the backend. Add `BETTER_AUTH_URL` followed by `/api/auth/callback/google` to the Google OAuth web client's authorized redirect URIs. Restart the backend, select **Continue with Google** on login or registration, and confirm that a new Google account lands in the customer dashboard. Existing password accounts keep their sign-in method because Google accounts are never automatically linked by email. Google customers can add a phone number from their profile.
+
 ### Category requests in Postman
 
 Set `baseUrl` to `http://localhost:8000`. For admin requests, send `POST {{baseUrl}}/api/auth/sign-in/email` with your admin email and password as JSON. Keep the session cookie in Postman's cookie jar, request `GET {{baseUrl}}/api/auth/token`, and set `adminToken` to its `token`. Send `Authorization: Bearer {{adminToken}}` with admin requests. For local sign-in use the configured frontend origin, such as `http://localhost:3000`.

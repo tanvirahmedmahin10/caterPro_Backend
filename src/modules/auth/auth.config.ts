@@ -15,6 +15,7 @@ export function createAuth(database: BetterAuthOptions['database']) {
     adminRoles: ['ADMIN'],
     roles: { ADMIN: adminAc, CUSTOMER: userAc, MANAGER: userAc },
   });
+  const { GOOGLE_CLIENT_ID: clientId, GOOGLE_CLIENT_KEY: clientSecret } = env;
   return betterAuth({
     database,
     baseURL: env.BETTER_AUTH_URL,
@@ -22,7 +23,17 @@ export function createAuth(database: BetterAuthOptions['database']) {
     trustedOrigins: [env.CLIENT_ORIGIN],
     disabledPaths: ['/admin/create-user'],
     emailAndPassword: { enabled: true, minPasswordLength: 8, maxPasswordLength: 128 },
+    socialProviders: clientId && clientSecret ? {
+      google: { clientId, clientSecret, disableIdTokenSignIn: true },
+    } : undefined,
+    account: { accountLinking: { disableImplicitLinking: true } },
     user: {
+      validateUserInfo: ({ user, source }) => {
+        if (source.oauth?.providerId === 'google' && user.emailVerified !== true) {
+          return { error: 'google_email_not_verified' };
+        }
+        return undefined;
+      },
       additionalFields: {
         phoneNumber: { type: 'string', required: false },
         businessName: { type: 'string', required: false, input: false },
@@ -52,7 +63,10 @@ export function createAuth(database: BetterAuthOptions['database']) {
       },
       user: {
         create: {
-          before: async (user) => ({ data: { ...user, phoneNumber: validatePhone(user.phoneNumber) } }),
+          before: async (user, ctx) => {
+            if (ctx?.path === '/callback/:id' && ctx.params?.id === 'google' && user.phoneNumber === undefined) return;
+            return { data: { ...user, phoneNumber: validatePhone(user.phoneNumber) } };
+          },
         },
         update: {
           before: async (user) => user.phoneNumber === undefined

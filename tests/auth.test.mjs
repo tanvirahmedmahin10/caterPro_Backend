@@ -18,6 +18,8 @@ test('public signup, role guards, and admin role changes enforce authorization',
     BETTER_AUTH_URL: baseURL,
     BETTER_AUTH_SECRET: randomBytes(32).toString('hex'),
     IMGBB_API_KEY: 'mock-key',
+    GOOGLE_CLIENT_ID: 'test-client-id.apps.googleusercontent.com',
+    GOOGLE_CLIENT_KEY: 'test-client-secret',
   });
   const { default: createApp } = await import('../src/app.ts');
   const { createAuth } = await import('../src/modules/auth/auth.config.ts');
@@ -371,4 +373,53 @@ test('public signup, role guards, and admin role changes enforce authorization',
   assert.equal((await me({ cookie, authorization })).status, 401);
   const revoked = await request('get-session', { headers: { origin, cookie } });
   assert.equal(await revoked.json(), null);
+
+  await t.test('Google OAuth provisions a customer and protects existing password accounts', async (googleTest) => {
+    const { socialProviders } = await auth.$context;
+    const google = socialProviders.find(provider => provider.id === 'google');
+    assert.ok(google);
+    let profile = { sub: 'google-customer', email: 'google-customer@example.test', email_verified: true };
+    googleTest.mock.method(google, 'validateAuthorizationCode', async () => ({ accessToken: 'test-access-token' }));
+    googleTest.mock.method(google, 'getUserInfo', async () => ({
+      user: { name: 'Google Customer', email: profile.email, emailVerified: profile.email_verified },
+      data: profile,
+    }));
+    const callbackURL = origin + '/dashboard';
+    const errorCallbackURL = origin + '/login?google=failed';
+
+    async function googleCallback() {
+      const start = await post('sign-in/social', { provider: 'google', callbackURL, errorCallbackURL });
+      assert.equal(start.status, 200);
+      const url = new URL((await start.json()).url);
+      assert.equal(url.origin, 'https://accounts.google.com');
+      assert.equal(url.searchParams.get('redirect_uri'), baseURL + '/api/auth/callback/google');
+      assert.equal(url.searchParams.get('client_id'), 'test-client-id.apps.googleusercontent.com');
+      assert.ok(url.searchParams.get('code_challenge'));
+      assert.ok(url.searchParams.get('state'));
+      const query = new URLSearchParams({ code: 'test-code', state: url.searchParams.get('state') });
+      const stateCookies = start.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
+      return request('callback/google?' + query, { redirect: 'manual', headers: { cookie: stateCookies } });
+    }
+
+    const created = await googleCallback();
+    assert.equal(created.headers.get('location'), callbackURL);
+    const googleCookie = sessionCookie(created);
+    assert.ok(googleCookie);
+    const session = await request('get-session', { headers: { origin, cookie: googleCookie } });
+    const { user } = await session.json();
+    assert.equal(user.role, 'CUSTOMER');
+    assert.equal(user.email, profile.email);
+    assert.equal(user.phoneNumber, undefined);
+
+    profile = { sub: 'unverified-google-user', email: 'unverified@example.test', email_verified: false };
+    const unverified = await googleCallback();
+    assert.match(unverified.headers.get('location'), /google_email_not_verified/);
+    assert.ok(!data.user.some(row => row.email === profile.email));
+
+    profile = { sub: 'different-google-user', email: credentials.email, email_verified: true };
+    const conflict = await googleCallback();
+    assert.match(conflict.headers.get('location'), /account_not_linked/);
+    assert.equal(sessionCookie(conflict), undefined);
+    assert.equal(data.account.filter(account => account.providerId === 'google').length, 1);
+  });
 });
