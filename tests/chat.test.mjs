@@ -62,9 +62,9 @@ test('chat scopes private lookups and recommends published packages from saved c
   const customer = await actor('CUSTOMER');
   const manager = await actor('MANAGER');
   const admin = await actor('ADMIN');
-  const chat = (text, who) => fetch(`${base}/api/v1/chats`, {
+  const chat = (text, who, history) => fetch(`${base}/api/v1/chats`, {
     method: 'POST', headers: { origin, ...who?.headers, 'content-type': 'application/json' },
-    body: JSON.stringify({ text }),
+    body: JSON.stringify({ text, history }),
   });
 
   const bookingRead = t.mock.method(Booking, 'findOne', (scope) => {
@@ -119,6 +119,10 @@ test('chat scopes private lookups and recommends published packages from saved c
   assert.equal(bookingRead.mock.callCount(), 1);
   assert.equal(paymentRead.mock.callCount(), 3);
   assert.equal(requests.length, 5);
+  for (const history of [null, 'Wedding', [' '], ['x'.repeat(4001)], Array(9).fill('Wedding'), [{ role: 'assistant', text: 'Wedding' }]]) {
+    assert.equal((await chat('Any menu ideas?', customer, history)).status, 400);
+  }
+  assert.equal(requests.length, 5);
 
   await t.test('catalog tool filters by event, guests, budget, and menu preferences', async () => {
     const categoryId = '507f1f77bcf86cd799439011';
@@ -130,7 +134,12 @@ test('chat scopes private lookups and recommends published packages from saved c
     const basePackage = {
       _id: '507f1f77bcf86cd799439012', name: 'Garden buffet', description: 'A reception buffet.',
       categoryName: 'Weddings', pricePerPerson: 52550, minimumGuestCount: 40,
-      menuItems: [{ name: 'Vegetable pilaf', description: 'A vegetarian rice dish.', category: 'Main' }],
+      menuItems: [
+        { name: 'Chicken roast', description: 'Roasted chicken.', category: 'Main' },
+        { name: 'Vegetable pilaf', description: 'A vegetarian rice dish.', category: 'Main' },
+        { name: 'Chickpea salad', description: 'A vegetarian starter.', category: 'Starter' },
+        { name: 'Fruit cups', description: 'A fruit dessert.', category: 'Dessert' },
+      ],
       additionalInformation: 'Buffet setup and serving staff included.',
     };
     const catalog = [
@@ -162,8 +171,21 @@ test('chat scopes private lookups and recommends published packages from saved c
     assert.match(message, /Vegetable pilaf.*\(Main\)/);
     assert.match(message, /Buffet setup and serving staff included/);
     assert.doesNotMatch(message, /Office lunch|Meat buffet|FAQ reply/);
+    assert.match(message, /Suggested combination:\*\* Vegetable pilaf \(Main\) \+ Chickpea salad \(Starter\) \+ Fruit cups \(Dessert\)/);
     const tool = requests.at(-1).tools.find(({ name }) => name === 'recommend_packages');
     assert.equal(tool.parameters.properties.guestCount.type, 'integer');
+
+    recommendationArgs = { ...recommendationArgs, preferences: [], dietaryPreferences: [['vegetarian']] };
+    const followUp = await chat('Which dishes could I serve together for vegetarians?', customer, [question]);
+    assert.equal(followUp.status, 200);
+    assert.deepEqual(JSON.parse(requests.at(-1).input), {
+      earlierUserMessages: [question],
+      currentMessage: 'Which dishes could I serve together for vegetarians?',
+    });
+    const followUpReply = (await followUp.json()).message;
+    assert.match(followUpReply, /BDT\s42,040 total for 80 guests/);
+    assert.match(followUpReply, /Suggested combination:\*\* Vegetable pilaf \(Main\) \+ Chickpea salad \(Starter\)\n/);
+    assert.match(followUpReply, /Full included menu:\*\* Chicken roast/);
 
     recommendationArgs = { ...recommendationArgs, budget: 525.49, budgetBasis: 'per_guest' };
     maxPrice = 52549;
@@ -173,10 +195,12 @@ test('chat scopes private lookups and recommends published packages from saved c
 
     recommendationArgs = { budget: 42040 };
     assert.match((await (await chat('My budget is BDT 42,040 total. What can you offer?', customer)).json()).message, /How many guests/);
+    recommendationArgs = { dietaryPreferences: [['vegetarian'], []] };
+    assert.equal((await chat(question, customer)).status, 502);
     recommendationArgs = { guestCount: 'eighty' };
     assert.equal((await chat(question, customer)).status, 502);
-    assert.equal(catalogRead.mock.callCount(), 2);
-    assert.equal(closed, 2);
+    assert.equal(catalogRead.mock.callCount(), 3);
+    assert.equal(closed, 3);
   });
 
   assert.ok(requests.every(request => request.store === false));
