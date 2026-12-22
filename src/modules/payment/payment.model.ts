@@ -12,7 +12,11 @@ export interface IPayment {
   sessionKey?: string;
   checkoutUrl?: string;
   validationId?: string;
+  bankTransactionId?: string;
   paidAt?: Date;
+  refundRequestedAt?: Date;
+  refundReference?: string;
+  refundedAt?: Date;
 }
 
 const paymentSchema = new Schema<IPayment>({
@@ -25,7 +29,11 @@ const paymentSchema = new Schema<IPayment>({
   sessionKey: String,
   checkoutUrl: String,
   validationId: { type: String, unique: true, sparse: true },
+  bankTransactionId: { type: String, maxlength: 80 },
   paidAt: Date,
+  refundRequestedAt: Date,
+  refundReference: { type: String, maxlength: 50 },
+  refundedAt: Date,
 }, { timestamps: true, versionKey: false });
 
 // Failed initialization attempts stay in history without blocking a later attempt.

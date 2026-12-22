@@ -6,7 +6,7 @@ import type { BookingActor } from '../booking/booking.interface.js';
 import type { BookingLookup } from '../booking/booking.validation.js';
 import { paymentPageSize, type createPaymentHistoryService } from './payment-history.service.js';
 import { paymentStatuses } from './payment.model.js';
-import { initializePayment, verifySslcommerzPayment } from './payment.service.js';
+import { initializePayment, verifySandboxRefund, verifySslcommerzFailure, verifySslcommerzPayment } from './payment.service.js';
 
 function paymentPage(value: unknown) {
   if (value === undefined) return 1;
@@ -53,6 +53,24 @@ export const startCheckout: RequestHandler = async (req, res) => {
   sendResponse(res, 200, 'Checkout initialized', data);
 };
 
+export const checkSandboxRefundStatus: RequestHandler = async (req, res) => {
+  const { id } = req.params;
+  if (typeof id !== 'string' || !/^[a-f\d]{24}$/i.test(id)) throw new AppError(400, 'Invalid payment ID');
+  if (req.body !== undefined && (
+    !req.body || typeof req.body !== 'object' || Array.isArray(req.body) ||
+    Object.keys(req.body).some(key => key !== 'refundReference' && key !== 'portalAmountMinor')
+  )) throw new AppError(400, 'Invalid refund verification input.');
+  const { refundReference, portalAmountMinor } = req.body ?? {};
+  if (refundReference !== undefined && (typeof refundReference !== 'string' || !/^[a-z\d_-]{1,50}$/i.test(refundReference))) {
+    throw new AppError(400, 'Invalid SSLCommerz refund reference.');
+  }
+  if (portalAmountMinor !== undefined && (!Number.isSafeInteger(portalAmountMinor) || portalAmountMinor < 1)) {
+    throw new AppError(400, 'Enter the SSLCommerz portal amount in minor units.');
+  }
+  const data = await verifySandboxRefund(id, refundReference, portalAmountMinor);
+  sendResponse(res, 200, 'Sandbox refund status checked', data);
+};
+
 function verifyNotification(body: { status?: unknown; tran_id?: unknown; val_id?: unknown } | undefined) {
   if (body?.status !== 'VALID' && body?.status !== 'VALIDATED') return Promise.resolve(false);
   return verifySslcommerzPayment(body.tran_id, body.val_id);
@@ -68,7 +86,18 @@ export const returnFromSuccessfulCheckout: RequestHandler = async (req, res) => 
   redirectToPaymentResult(res, verified ? 'success' : 'pending');
 };
 
+export function returnFromUnsuccessfulCheckout(page: 'failed' | 'cancelled'): RequestHandler {
+  return async (req, res) => {
+    const verified = await verifySslcommerzFailure(req.body?.tran_id).catch(() => false);
+    redirectToPaymentResult(res, verified || page === 'cancelled' ? page : 'pending');
+  };
+}
+
 export const handlePaymentNotification: RequestHandler = async (req, res) => {
-  await verifyNotification(req.body);
+  if (['FAILED', 'CANCELLED', 'EXPIRED'].includes(req.body?.status)) {
+    await verifySslcommerzFailure(req.body.tran_id);
+  } else {
+    await verifyNotification(req.body);
+  }
   res.sendStatus(200);
 };

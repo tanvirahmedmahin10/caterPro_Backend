@@ -16,6 +16,9 @@ export const sslcommerzConfig = {
   validationApiUrl: isSandbox
     ? "https://sandbox.sslcommerz.com/validator/api/validationserverAPI.php"
     : "https://securepay.sslcommerz.com/validator/api/validationserverAPI.php",
+  transactionApiUrl: isSandbox
+    ? "https://sandbox.sslcommerz.com/validator/api/merchantTransIDvalidationAPI.php"
+    : "https://securepay.sslcommerz.com/validator/api/merchantTransIDvalidationAPI.php",
   successUrl:
     process.env.SSLCOMMERZ_SUCCESS_URL || `${returnBase}/success`,
   failUrl:

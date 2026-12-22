@@ -72,6 +72,7 @@ test('bookings validate the event, freeze package data, and scope reads by role'
   });
 
   const matches = (row, query) => Object.entries(query).every(([key, value]) => {
+    if (typeof value?.$exists === 'boolean') return Object.hasOwn(row, key) === value.$exists;
     if (value?.$in) return value.$in.includes(row[key]);
     if (value?.$gte) return row[key] >= value.$gte && row[key] < value.$lt;
     return String(row[key]) === String(value);
@@ -392,16 +393,34 @@ test('bookings validate the event, freeze package data, and scope reads by role'
       const attempt = attempts.find(row => matches(row, filter));
       if (!attempt) return { matchedCount: 0 };
       Object.assign(attempt, changes.$set);
+      for (const key of Object.keys(changes.$unset ?? {})) delete attempt[key];
       return { matchedCount: 1 };
     });
+    checkoutTest.mock.method(Payment, 'findById', (id) => ({
+      lean: async () => attempts.find(row => String(row._id) === id),
+    }));
     const originalFetch = globalThis.fetch;
     const hosted = 'https://sandbox.sslcommerz.com/gwprocess/v4/gw.php?session=test';
     const calls = [];
     const validationCalls = [];
     let gatewayOnline = true;
     let validationResult;
+    let orderResult = { APIConnect: 'DONE', status: 'PENDING' };
+    let refundStatusResult;
+    const refundCalls = [];
     checkoutTest.mock.method(globalThis, 'fetch', (url, options) => {
       if (!String(url).includes('sandbox.sslcommerz.com')) return originalFetch(url, options);
+      if (String(url).includes('/merchantTransIDvalidationAPI.php')) {
+        const query = new URL(url).searchParams;
+        for (const key of ['refund_amount', 'refund_trans_id', 'refund_remarks', 'bank_tran_id']) {
+          assert.equal(query.has(key), false);
+        }
+        if (query.has('refund_ref_id')) {
+          refundCalls.push(query);
+          return Promise.resolve(Response.json(refundStatusResult));
+        }
+        return Promise.resolve(Response.json(orderResult));
+      }
       if (String(url).includes('/validator/')) {
         validationCalls.push(new URL(url));
         return validationResult ? Promise.resolve(Response.json(validationResult)) : Promise.reject(new Error('timeout'));
@@ -445,7 +464,7 @@ test('bookings validate the event, freeze package data, and scope reads by role'
       assert.equal(browserReturn.headers.get('location'), `${origin}/payments/${page}`);
     };
     await expectResult('success', 'pending');
-    await expectResult('fail', 'failed', { val_id: 'fixture-validation' });
+    await expectResult('fail', 'pending', { val_id: 'fixture-validation' });
     await expectResult('cancel', 'cancelled', { val_id: 'fixture-validation' });
     assert.equal((await notify('ipn', { status: 'CANCELLED', val_id: 'fixture-validation' })).status, 200);
     assert.equal(validationCalls.length, 0);
@@ -479,7 +498,7 @@ test('bookings validate the event, freeze package data, and scope reads by role'
     const verified = {
       status: 'VALID', tran_id: attempts[0].transactionId, val_id: fields.val_id,
       amount: '10000.00', currency: 'BDT', currency_type: 'BDT', risk_level: '0',
-      card_type: 'VISA-Brac bank', card_no: 'fixture-card',
+      card_type: 'VISA-Brac bank', card_no: 'fixture-card', bank_tran_id: 'fixture-bank',
     };
     assert.equal((await notify('ipn', fields)).status, 502);
     await expectResult('success', 'pending', fields);
@@ -533,6 +552,66 @@ test('bookings validate the event, freeze package data, and scope reads by role'
     assert.equal((await detail.json()).data.paymentRecordMissing, true);
     assert.equal(records[0].paymentStatus, 'PAID');
     assert.equal((await request('POST', checkout, customer)).status, 409);
+
+    const failedId = attempts[1].transactionId;
+    const confirmedFailure = { status: 'FAILED', tran_id: failedId, amount: '10000.00', currency: 'BDT', currency_type: '' };
+    const failFields = { status: 'FAILED', tran_id: failedId };
+    orderResult = { APIConnect: 'DONE', element: [confirmedFailure, { ...confirmedFailure, status: 'VALID' }] };
+    await expectResult('fail', 'pending', failFields);
+    orderResult = { APIConnect: 'DONE', ...confirmedFailure, amount: '1.00' };
+    await expectResult('fail', 'pending', failFields);
+    assert.equal(attempts[1].status, 'PENDING');
+    const bookingWritesBeforeFailure = bookingWrite.mock.callCount();
+    orderResult = { APIConnect: 'DONE', ...confirmedFailure };
+    await expectResult('fail', 'failed', failFields);
+    assert.equal(attempts[1].status, 'FAILED');
+    assert.equal(records[1].paymentStatus, 'FAILED');
+    assert.equal((await notify('ipn', failFields)).status, 200);
+    assert.equal(bookingWrite.mock.callCount(), bookingWritesBeforeFailure + 1);
+
+    const refund = (who, body, route = 'refund-status') => fetch(`${base}/api/v1/payments/${attempts[0]._id}/${route}`, {
+      method: 'POST', headers: { origin, ...who?.headers, ...(body && { 'content-type': 'application/json' }) },
+      ...(body && { body: JSON.stringify(body) }),
+    });
+    assert.equal((await refund(admin, undefined, 'refund')).status, 404);
+    assert.equal((await refund()).status, 401);
+    assert.equal((await refund(customer)).status, 403);
+    assert.equal((await refund(manager)).status, 403);
+    assert.equal((await refund(admin, { amount: 1 })).status, 400);
+    assert.equal((await refund(admin)).status, 400);
+    assert.equal(refundCalls.length, 0);
+
+    const reference = 'fixture-refund';
+    const input = { refundReference: reference, portalAmountMinor: 1000000 };
+    const merchantRefund = { APIConnect: 'DONE', bank_tran_id: 'fixture-bank', refund_ref_id: reference };
+    refundStatusResult = { ...merchantRefund, tran_id: attempts[0].transactionId, status: 'processing' };
+    const processing = await refund(admin, input);
+    assert.equal(processing.status, 200);
+    assert.deepEqual((await processing.json()).data, { status: 'PAID', refundStatus: 'processing' });
+    assert.equal(refundCalls[0].get('refund_ref_id'), reference);
+    assert.equal(attempts[0].refundReference, undefined);
+    assert.equal(records[0].paymentStatus, 'PAID');
+
+    refundStatusResult = { ...refundStatusResult, status: 'refunded', tran_id: failedId };
+    assert.equal((await refund(admin, input)).status, 502);
+    assert.equal(attempts[0].status, 'PAID');
+    refundStatusResult = { ...refundStatusResult, tran_id: attempts[0].transactionId, refund_amount: '1.00' };
+    assert.equal((await refund(admin, input)).status, 409);
+    delete refundStatusResult.refund_amount;
+    assert.equal((await refund(admin, { refundReference: reference })).status, 409);
+    assert.equal(attempts[0].status, 'PAID');
+    const completedRefund = await refund(admin, input);
+    assert.equal(completedRefund.status, 200);
+    assert.deepEqual((await completedRefund.json()).data, { status: 'REFUNDED' });
+    assert.equal(attempts[0].status, 'REFUNDED');
+    assert.equal(attempts[0].refundReference, reference);
+    assert.equal(records[0].paymentStatus, 'REFUNDED');
+    assert.ok(attempts[0].refundedAt instanceof Date);
+    assert.ok(records[0].paidAt instanceof Date);
+    assert.equal((await refund(admin, input)).status, 200);
+    assert.equal((await refund(admin, { ...input, refundReference: 'another-refund' })).status, 409);
+    assert.equal(refundCalls.length, 5);
+    records[0].paymentStatus = 'PAID'; // Preserve the paid fixture for the separate review test.
   });
   await t.test('payment history scopes lists, details, and outstanding balances by role', async (historyTest) => {
     const paymentId = new mongoose.Types.ObjectId();
