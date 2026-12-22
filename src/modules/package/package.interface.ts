@@ -30,7 +30,7 @@ export type PackageSearch = {
   categoryId?: string;
 };
 
-export type ManagedPackageQuery = PackageSearch & { isVisible?: boolean };
+export type ManagedPackageQuery = PackageSearch & { isVisible?: boolean; managerId?: string };
 
 export type PackageListQuery = PackageSearch & {
   minPrice?: number;

@@ -117,9 +117,10 @@ function parseSearch({ search, categoryId }: Request['query']) {
 
 export function managedPackageList({ query }: Pick<Request, 'query'>) {
   const filters = parseSearch(query);
-  const { isVisible } = query;
+  const { isVisible, managerId } = query;
+  if (managerId !== undefined && (typeof managerId !== 'string' || !/^[\w-]{1,100}$/.test(managerId))) return null;
   if (!filters || (isVisible !== undefined && isVisible !== 'true' && isVisible !== 'false')) return null;
-  return { ...filters, isVisible: isVisible === undefined ? undefined : isVisible === 'true' };
+  return { ...filters, managerId, isVisible: isVisible === undefined ? undefined : isVisible === 'true' };
 }
 
 export function packageList({ query }: Pick<Request, 'query'>): PackageListQuery | null {

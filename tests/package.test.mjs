@@ -111,6 +111,12 @@ test('package requests validate embedded data and enforce roles and ownership', 
   assert.deepEqual(find.mock.calls.at(-1).arguments, [{ managerId: owner.user.id }]);
   assert.equal((await request('GET', '/management/packages', admin)).status, 200);
   assert.deepEqual(find.mock.calls.at(-1).arguments, [{}]);
+  const ownerFilter = `/management/packages?${new URLSearchParams({ managerId: owner.user.id })}`;
+  const otherFilter = `/management/packages?${new URLSearchParams({ managerId: other.user.id })}`;
+  assert.deepEqual((await (await request('GET', ownerFilter, admin)).json()).data, [row]);
+  assert.deepEqual((await (await request('GET', otherFilter, admin)).json()).data, []);
+  assert.deepEqual((await (await request('GET', otherFilter, owner)).json()).data, [row]);
+  assert.equal((await request('GET', '/management/packages?managerId=invalid%20id', admin)).status, 400);
   const managedQuery = new URLSearchParams({ search: ' Buffet (A)+ ', categoryId, isVisible: 'false' });
   const managedPath = `/management/packages?${managedQuery}`;
   const managedFilter = { name: { $regex: 'Buffet \\(A\\)\\+', $options: 'i' }, categoryId, isVisible: false };

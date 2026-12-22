@@ -140,8 +140,9 @@ export function createPackageService(auth: ReturnType<typeof createAuth>) {
       return { item, categoryName: category.name };
     },
 
-    listManaged(actor: PackageActor, { search, categoryId, isVisible }: ManagedPackageQuery) {
+    listManaged(actor: PackageActor, { search, categoryId, isVisible, managerId }: ManagedPackageQuery) {
       const filter: QueryFilter<IPackage> = managedBy(actor);
+      if (actor.role === 'ADMIN' && managerId) filter.managerId = managerId;
       if (search) filter.name = nameSearch(search);
       if (categoryId) filter.categoryId = categoryId;
       if (isVisible !== undefined) filter.isVisible = isVisible;

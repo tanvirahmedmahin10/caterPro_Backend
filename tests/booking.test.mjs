@@ -731,11 +731,19 @@ test('bookings validate the event, freeze package data, and scope reads by role'
       return data.find(row => row._id === booking._id).hasReview;
     };
     assert.equal(await ownReviewStatus(), false);
+    assert.equal(
+      (await (await request('GET', '/' + booking._id, customer)).json()).data.hasReview,
+      false
+    );
     const submissions = await Promise.all([
       request('POST', reviewPath, customer, input), request('POST', reviewPath, customer, input),
     ]);
     assert.deepEqual(submissions.map(result => result.status).sort(), [201, 409]);
     assert.equal(await ownReviewStatus(), true);
+    assert.equal(
+      (await (await request('GET', '/' + booking._id, customer)).json()).data.hasReview,
+      true
+    );
     assert.equal(reviews.length, 1);
     assert.equal(reviews[0].customerId, customer.user.id);
     assert.equal(String(reviews[0].packageId), item._id);

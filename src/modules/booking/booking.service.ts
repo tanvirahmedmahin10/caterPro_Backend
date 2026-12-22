@@ -130,7 +130,12 @@ export function createBookingService(auth: ReturnType<typeof createAuth>) {
       if (actor.role === 'ADMIN') query.select('+issues');
       const booking = await query.lean();
       if (!booking) throw new AppError(404, 'Booking not found');
-      if (actor.role === 'CUSTOMER') return (await withPaymentRecordStatus([booking]))[0];
+      if (actor.role === 'CUSTOMER') {
+        const reviewed = booking.bookingStatus === 'COMPLETED' && booking.paymentStatus === 'PAID'
+          ? await reviewedBookingIds([booking._id])
+          : new Set<string>();
+        return (await withPaymentRecordStatus([{ ...booking, hasReview: reviewed.has(String(booking._id)) }]))[0];
+      }
       return booking;
     },
 
