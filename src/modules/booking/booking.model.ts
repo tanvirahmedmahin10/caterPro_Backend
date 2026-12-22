@@ -168,6 +168,17 @@ const bookingSchema = new Schema<IBooking>(
         paidAt: {
             type: Date
         },
+        moderationHeld: Boolean,
+        moderationHistory: {
+            type: [{
+                action: { type: String, enum: ['HOLD', 'RELEASE'], required: true },
+                note: { type: String, required: true, maxlength: 2000 },
+                recordedBy: { type: String, required: true },
+                recordedAt: { type: Date, required: true }
+            }],
+            default: undefined,
+            select: false
+        },
         issues: {
             type: [{
                 status: { type: String, enum: ["OPEN", "RESOLVED"], required: true },

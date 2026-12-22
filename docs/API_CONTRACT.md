@@ -147,6 +147,8 @@ Admin booking lists include the customer and manager names when available. Combi
 
 Admins can record a report received through support with `PATCH /api/v1/bookings/{{bookingMongoId}}/issue` and `{"action":"REPORT","note":"Customer reported a duplicate request"}`. To resolve it, send `{"action":"RESOLVE","issueId":"{{issueId}}","note":"Verified with the customer"}` using the issue's `_id` from the response. One report can be open per booking. Resolved reports remain in the admin-only history, with the responsible admin and timestamps. Issue actions do not change the booking status, payment status or price.
 
+Admins can also send `{"action":"HOLD","note":"Investigating duplicate requests"}` or `{"action":"RELEASE","note":"Customer verified the request"}` to the same endpoint. A hold pauses manager status changes from Pending, Confirmed, Preparation, or In Progress. Customers can still cancel their pending bookings. Completed bookings cannot be placed on hold. The hold flag is visible to the affected customer and manager, while reasons and recorded actions are returned only to admins. Use `moderationHeld=true` or `moderationHeld=false` to filter the admin booking list.
+
 Send `PATCH {{baseUrl}}/api/v1/bookings/{{bookingMongoId}}/status` with the same session cookie and bearer token. Each successful update returns 200 with the updated booking.
 
 | Account | Current status | JSON body |

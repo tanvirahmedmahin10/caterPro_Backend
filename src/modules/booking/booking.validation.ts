@@ -31,13 +31,14 @@ function readEventDate(value: unknown) {
 }
 
 export function adminBookingFilters({ query }: Pick<Request, 'query'>): AdminBookingFilters | null {
-  const { customerName, managerId, eventDate, bookingStatus, paymentStatus } = query;
+  const { customerName, managerId, eventDate, bookingStatus, paymentStatus, moderationHeld } = query;
   const name = customerName === undefined ? '' : readText(customerName, 100);
   if (name === null) return null;
   if (managerId !== undefined && (typeof managerId !== 'string' || !/^[\w-]{1,100}$/.test(managerId))) return null;
   const status = (['PENDING', ...bookingStatusTargets] as const).find((value) => value === bookingStatus);
   const payment = (['PENDING', 'PAID', 'FAILED', 'REFUNDED'] as const).find((value) => value === paymentStatus);
   if ((bookingStatus !== undefined && !status) || (paymentStatus !== undefined && !payment)) return null;
+  if (moderationHeld !== undefined && moderationHeld !== 'true' && moderationHeld !== 'false') return null;
 
   let day: Date | undefined;
   if (eventDate !== undefined) {
@@ -46,7 +47,10 @@ export function adminBookingFilters({ query }: Pick<Request, 'query'>): AdminBoo
     if (Number.isNaN(utc.getTime()) || utc.toISOString().slice(0, 10) !== eventDate) return null;
     day = new Date(`${eventDate}T00:00:00+06:00`);
   }
-  return { customerName: name || undefined, managerId, eventDate: day, bookingStatus: status, paymentStatus: payment };
+  return {
+    customerName: name || undefined, managerId, eventDate: day, bookingStatus: status, paymentStatus: payment,
+    moderationHeld: moderationHeld === undefined ? undefined : moderationHeld === 'true',
+  };
 }
 
 export function bookingCreate({ body }: { body: unknown }): BookingInput | null {
@@ -102,7 +106,9 @@ export function bookingIssueUpdate(input: Pick<Request, 'params'> & { body: unkn
   const { action, note: rawNote, issueId } = body as Record<string, unknown>;
   const note = readText(rawNote, 2000);
   if (!note) return null;
-  if (action === 'REPORT' && issueId === undefined) return { ...lookup, action, note };
+  if ((action === 'REPORT' || action === 'HOLD' || action === 'RELEASE') && issueId === undefined) {
+    return { ...lookup, action, note };
+  }
   if (action === 'RESOLVE' && typeof issueId === 'string' && mongoose.isObjectIdOrHexString(issueId)) {
     return { ...lookup, action, issueId, note };
   }

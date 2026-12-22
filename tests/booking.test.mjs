@@ -73,6 +73,7 @@ test('bookings validate the event, freeze package data, and scope reads by role'
 
   const matches = (row, query) => Object.entries(query).every(([key, value]) => {
     if (typeof value?.$exists === 'boolean') return Object.hasOwn(row, key) === value.$exists;
+    if (typeof value?.$ne === 'boolean') return row[key] !== value.$ne;
     if (value?.$in) return value.$in.includes(row[key]);
     if (value?.$gte) return row[key] >= value.$gte && row[key] < value.$lt;
     return String(row[key]) === String(value);
@@ -107,12 +108,12 @@ test('bookings validate the event, freeze package data, and scope reads by role'
     let includeIssues = false;
     const project = (row) => {
       if (!row || includeIssues) return row;
-      const { issues, ...booking } = row;
+      const { issues, moderationHistory, ...booking } = row;
       return booking;
     };
     return {
       sort() { return this; },
-      select(projection) { includeIssues = projection === '+issues'; return this; },
+      select(projection) { includeIssues = projection === '+issues +moderationHistory'; return this; },
       async lean() {
         const result = read();
         return Array.isArray(result) ? result.map(project) : project(result);
@@ -273,7 +274,7 @@ test('bookings validate the event, freeze package data, and scope reads by role'
       const response = await change(booking._id, manager, { status: target });
       assert.equal(response.status, 200);
       assert.deepEqual(update.mock.calls.at(-1).arguments[0], {
-        _id: booking._id, managerId: manager.user.id, bookingStatus: prior,
+        _id: booking._id, managerId: manager.user.id, bookingStatus: prior, moderationHeld: { $ne: true },
       });
       const { data: updated } = await response.json();
       assert.equal(updated.bookingStatus, target);
@@ -378,6 +379,52 @@ test('bookings validate the event, freeze package data, and scope reads by role'
     assert.equal(resolved.paymentStatus, 'PENDING');
     assert.equal(resolved.totalAmount, booking.totalAmount);
     assert.equal((await request('PATCH', issuePath, admin, resolve)).status, 409);
+  });
+  await t.test('admins can pause and resume manager updates with a private moderation record', async (holdTest) => {
+    assert.equal(Booking.schema.path('moderationHistory').options.select, false);
+    const createdBooking = await request('POST', '', customer, input);
+    assert.equal(createdBooking.status, 201);
+    const { data: toModerate } = await createdBooking.json();
+    const detailPath = `/${toModerate._id}`;
+    const issuePath = `${detailPath}/issue`;
+    const statusPath = `${detailPath}/status`;
+    const hold = { action: 'HOLD', note: 'Review a duplicate request.' };
+    const release = { action: 'RELEASE', note: 'Customer confirmed the request.' };
+
+    holdTest.mock.method(Booking, 'exists', async (query) => records.find(row => matches(row, query)));
+    holdTest.mock.method(Booking, 'findOneAndUpdate', (filter, changes) => readQuery(() => {
+      const row = records.find(candidate => matches(candidate, filter));
+      if (!row) return null;
+      Object.assign(row, changes.$set);
+      if (changes.$push.moderationHistory) (row.moderationHistory ??= []).push(changes.$push.moderationHistory);
+      if (changes.$push.statusHistory) row.statusHistory.push(changes.$push.statusHistory);
+      return row;
+    }));
+
+    assert.equal((await request('PATCH', issuePath, manager, hold)).status, 403);
+    assert.equal((await request('PATCH', `${path}/issue`, admin, hold)).status, 409);
+    const onHold = await request('PATCH', issuePath, admin, hold);
+    assert.equal(onHold.status, 200);
+    const { data: held } = await onHold.json();
+    assert.equal(held.moderationHeld, true);
+    assert.equal(held.moderationHistory[0].recordedBy, admin.user.id);
+    assert.equal(held.moderationHistory[0].note, hold.note);
+    assert.equal((await request('PATCH', issuePath, admin, hold)).status, 409);
+    const restricted = await request('PATCH', statusPath, manager, { status: 'CONFIRMED' });
+    assert.equal(restricted.status, 409);
+    assert.match((await restricted.json()).message, /on hold for admin review/);
+    const { data: customerView } = await (await request('GET', detailPath, customer)).json();
+    assert.equal(customerView.moderationHeld, true);
+    assert.equal(customerView.moderationHistory, undefined);
+    const { data: heldList } = await (await request('GET', '?moderationHeld=true', admin)).json();
+    assert.deepEqual(heldList.map(row => row._id), [toModerate._id]);
+
+    const released = await request('PATCH', issuePath, admin, release);
+    assert.equal(released.status, 200);
+    const { data: cleared } = await released.json();
+    assert.equal(cleared.moderationHeld, false);
+    assert.deepEqual(cleared.moderationHistory.map(entry => entry.action), ['HOLD', 'RELEASE']);
+    assert.equal((await request('PATCH', statusPath, manager, { status: 'CONFIRMED' })).status, 200);
   });
   await t.test('checkout reserves the saved total and only verified payments settle bookings', async (checkoutTest) => {
     const attempts = [];

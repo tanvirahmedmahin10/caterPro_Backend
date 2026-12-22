@@ -8,6 +8,9 @@ import type {
   AdminBookingFilters, BookingActor, BookingInput, BookingIssueChange, BookingStatusChange, IBooking, IStatusHistory, TBookingStatus,
 } from './booking.interface.js';
 import { Booking } from './booking.model.js';
+import { moderatableBookingStatuses } from './booking.interface.js';
+
+const adminDetails = '+issues +moderationHistory';
 
 const statusTransitions: Record<BookingStatusChange['status'], {
   from: TBookingStatus;
@@ -92,12 +95,15 @@ export function createBookingService(auth: ReturnType<typeof createAuth>) {
         if (filters.managerId) query.managerId = filters.managerId;
         if (filters.bookingStatus) query.bookingStatus = filters.bookingStatus;
         if (filters.paymentStatus) query.paymentStatus = filters.paymentStatus;
+        if (filters.moderationHeld !== undefined) {
+          query.moderationHeld = filters.moderationHeld ? true : { $ne: true };
+        }
         if (filters.eventDate) {
           query.eventDate = { $gte: filters.eventDate, $lt: new Date(filters.eventDate.getTime() + 86400000) };
         }
       }
       const result = Booking.find(query).sort({ createdAt: -1, _id: -1 });
-      if (actor.role === 'ADMIN') result.select('+issues');
+      if (actor.role === 'ADMIN') result.select(adminDetails);
       const bookings = await result.lean();
       if (actor.role === 'CUSTOMER') {
         const eligible = bookings.filter(({ bookingStatus, paymentStatus }) =>
@@ -127,7 +133,7 @@ export function createBookingService(auth: ReturnType<typeof createAuth>) {
 
     async getBookingById(actor: BookingActor, id: string) {
       const query = Booking.findOne({ _id: id, ...bookingScope(actor) });
-      if (actor.role === 'ADMIN') query.select('+issues');
+      if (actor.role === 'ADMIN') query.select(adminDetails);
       const booking = await query.lean();
       if (!booking) throw new AppError(404, 'Booking not found');
       if (actor.role === 'CUSTOMER') {
@@ -158,18 +164,41 @@ export function createBookingService(auth: ReturnType<typeof createAuth>) {
 
       // Match the prior status in the write so competing actions cannot both succeed.
       const updated = await Booking.findOneAndUpdate(
-        { ...scope, bookingStatus: transition.from },
+        {
+          ...scope, bookingStatus: transition.from,
+          ...(actor.role === 'MANAGER' && { moderationHeld: { $ne: true } }),
+        },
         { $set: changes, $push: { statusHistory: history } },
         { returnDocument: 'after', runValidators: true },
       ).lean();
       if (updated) return updated;
       if (!await Booking.exists(scope)) throw new AppError(404, 'Booking not found');
+      if (actor.role === 'MANAGER' && await Booking.exists({ ...scope, moderationHeld: true })) {
+        throw new AppError(409, 'This booking is on hold for admin review');
+      }
       throw new AppError(409, 'Booking status cannot be changed from its current status');
     },
 
     async updateIssue(actor: BookingActor, id: string, input: BookingIssueChange) {
       if (actor.role !== 'ADMIN') throw new AppError(403, 'Only admins can manage booking issues');
       const now = new Date();
+      if (input.action === 'HOLD' || input.action === 'RELEASE') {
+        const hold = input.action === 'HOLD';
+        const filter = hold
+          ? { _id: id, moderationHeld: { $ne: true }, bookingStatus: { $in: moderatableBookingStatuses } }
+          : { _id: id, moderationHeld: true };
+        const updated = await Booking.findOneAndUpdate(
+          filter,
+          {
+            $set: { moderationHeld: hold },
+            $push: { moderationHistory: { action: input.action, note: input.note, recordedBy: actor.id, recordedAt: now } },
+          },
+          { returnDocument: 'after', runValidators: true },
+        ).select(adminDetails).lean();
+        if (updated) return updated;
+        if (!await Booking.exists({ _id: id })) throw new AppError(404, 'Booking not found');
+        throw new AppError(409, hold ? 'This booking cannot be placed on hold from its current state' : 'This booking is not on hold');
+      }
       const query = input.action === 'REPORT'
         ? Booking.findOneAndUpdate(
             { _id: id, 'issues.status': { $ne: 'OPEN' } },
@@ -181,7 +210,7 @@ export function createBookingService(auth: ReturnType<typeof createAuth>) {
             { $set: { 'issues.$.status': 'RESOLVED', 'issues.$.resolution': input.note, 'issues.$.resolvedBy': actor.id, 'issues.$.resolvedAt': now } },
             { returnDocument: 'after', runValidators: true },
           );
-      const updated = await query.select('+issues').lean();
+      const updated = await query.select(adminDetails).lean();
       if (updated) return updated;
       if (!await Booking.exists({ _id: id })) throw new AppError(404, 'Booking not found');
       throw new AppError(409, input.action === 'REPORT' ? 'This booking already has an open issue' : 'The issue is no longer open');

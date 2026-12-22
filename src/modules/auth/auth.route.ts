@@ -19,8 +19,8 @@ export function createAuthHandler(auth: ReturnType<typeof createAuth>) {
   });
 
   router.get('/api/v1/auth/me', verifyUser, (_req, res) => {
-    const { id, name, email, role } = res.locals.user;
-    sendResponse(res, 200, 'User verified', { id, name, email, role });
+    const { id, name, email, role, image } = res.locals.user;
+    sendResponse(res, 200, 'User verified', { id, name, email, role, image: image ?? undefined });
   });
 
   for (const role of userRoles) {

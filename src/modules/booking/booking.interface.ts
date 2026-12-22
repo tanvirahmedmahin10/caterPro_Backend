@@ -21,6 +21,8 @@ export const bookingStatusTargets = [
     "CONFIRMED", "REJECTED", "CANCELLED", "PREPARATION", "IN_PROGRESS", "COMPLETED"
 ] as const;
 
+export const moderatableBookingStatuses = ['PENDING', 'CONFIRMED', 'PREPARATION', 'IN_PROGRESS'] as const;
+
 export type BookingStatusChange = {
     status: (typeof bookingStatusTargets)[number];
     reason?: string;
@@ -38,11 +40,21 @@ export type AdminBookingFilters = {
     eventDate?: Date;
     bookingStatus?: TBookingStatus;
     paymentStatus?: TPaymentStatus;
+    moderationHeld?: boolean;
 };
 
 export type BookingIssueChange =
     | { action: "REPORT"; note: string }
-    | { action: "RESOLVE"; issueId: string; note: string };
+    | { action: "RESOLVE"; issueId: string; note: string }
+    | { action: "HOLD"; note: string }
+    | { action: "RELEASE"; note: string };
+
+export type BookingModerationEntry = {
+    action: "HOLD" | "RELEASE";
+    note: string;
+    recordedBy: string;
+    recordedAt: Date;
+};
 
 export interface IBookingIssue {
     _id: Types.ObjectId;
@@ -97,6 +109,8 @@ export interface IBooking {
     paymentStatus: TPaymentStatus;
     statusHistory: IStatusHistory[];
     issues?: IBookingIssue[];
+    moderationHeld?: boolean;
+    moderationHistory?: BookingModerationEntry[];
     rejectionReason?: string;
     cancellationReason?: string;
     completedAt?: Date;

@@ -134,6 +134,8 @@ test('public signup, role guards, and admin role changes enforce authorization',
   assert.equal(uploaded.status, 200);
   assert.equal((await uploaded.json()).image, data.user[0].image);
   assert.equal(data.user[0].image, 'https://i.ibb.co/example/profile.png');
+  assert.equal((await (await me({ cookie, authorization })).json()).data.image, data.user[0].image);
+  assert.equal((await (await me({ cookie, authorization })).json()).data.image, data.user[0].image);
   assert.equal(uploads, 1);
 
   // Change the database state while retaining the original cookie and JWT.
