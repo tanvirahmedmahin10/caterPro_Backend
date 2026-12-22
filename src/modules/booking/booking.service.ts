@@ -21,7 +21,7 @@ const statusTransitions: Record<BookingStatusChange['status'], {
   COMPLETED: { from: 'IN_PROGRESS', role: 'MANAGER' },
 };
 
-function bookingScope(actor: BookingActor) {
+export function bookingScope(actor: BookingActor): QueryFilter<IBooking> {
   if (actor.role === 'CUSTOMER') return { customerId: actor.id };
   if (actor.role === 'MANAGER') return { managerId: actor.id };
   if (actor.role === 'ADMIN') return {};

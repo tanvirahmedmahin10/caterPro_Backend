@@ -1,7 +1,33 @@
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, type Interactions } from '@google/genai';
 import type { RequestHandler } from 'express';
 import { getGeminiKey } from '../../config/env.js';
 import AppError from '../../errors/AppError.js';
+import type { BookingActor } from '../booking/booking.interface.js';
+import { caterProFaq } from './chat.faq.js';
+import { latestBookingReply, latestPaymentReply } from './chat.service.js';
+
+const bookingTool = {
+  type: 'function',
+  name: 'latest_booking',
+  description: 'Look up the customer’s latest booking reference and current confirmation status.',
+} as const satisfies Interactions.Tool;
+
+const paymentTool = {
+  type: 'function',
+  name: 'latest_payment',
+  description: 'Look up the latest verified payment transaction ID in the signed-in user’s permitted booking scope.',
+} as const satisfies Interactions.Tool;
+
+const systemInstruction = [
+  'You are CaterPro Assistant. Help with general catering and event planning.',
+  'For questions about CaterPro, match the meaning of the question against the customer FAQ below, including paraphrases. Use the matching answers as the source of truth and keep any eligibility conditions and relevant links.',
+  'If the FAQ does not cover a CaterPro policy or procedure, say you do not have that information. Ask for clarification if the question is ambiguous.',
+  'Use the available functions for requests about the latest booking reference, latest booking confirmation status, or latest payment transaction ID. The server will answer function calls directly. Call both functions if both records are requested. Do not call them for general FAQs, requests about another person, or requests targeting a specific booking, account, or transaction. Never invent a record, status, or identifier. For lookups the functions cannot handle, direct the user to Bookings in their dashboard.',
+  'For specific packages, current prices, menus, or availability, direct customers to [Packages](/packages). Do not invent listings or recommend a specific package without catalog data.',
+  '',
+  'CaterPro customer FAQ:',
+  ...caterProFaq.map(({ question, answer }) => `Q: ${question}\nA: ${answer}`),
+].join('\n\n');
 
 export const createChat: RequestHandler = async (req, res) => {
   const text: unknown = req.body?.text;
@@ -13,18 +39,32 @@ export const createChat: RequestHandler = async (req, res) => {
   const { gemini_api_key: apiKey, gemini_model: model } = getGeminiKey();
   if (!apiKey || !model) throw new AppError(503, 'Assistant replies are temporarily unavailable');
 
+  const actor = res.locals.user as BookingActor;
+  const tools = actor.role === 'CUSTOMER' ? [bookingTool, paymentTool] : [paymentTool];
   const ai = new GoogleGenAI({ apiKey, httpOptions: { timeout: 30000 } });
   const interaction = await ai.interactions.create({
     model,
     input,
     store: false,
-    system_instruction:
-      'You are CaterPro Assistant. Help with general catering and event planning. For current packages, availability, and prices, direct users to the CaterPro catalog.',
+    system_instruction: systemInstruction,
+    tools,
   }).catch(() => {
     throw new AppError(502, 'Couldn’t get a reply. Try again.');
   });
 
-  const message = interaction.output_text?.trim();
+  const calls = (interaction.steps ?? []).filter((step) => step.type === 'function_call');
+  if (calls.some(({ name, arguments: args }) =>
+    !tools.some((tool) => tool.name === name) || Object.keys(args ?? {}).length > 0)) {
+    throw new AppError(502, 'The assistant requested an unsupported lookup. Try again.');
+  }
+
+  const requested = new Set(calls.map(({ name }) => name));
+  const replies = [];
+  if (requested.has(bookingTool.name) && actor.role === 'CUSTOMER') replies.push(latestBookingReply(actor));
+  if (requested.has(paymentTool.name)) replies.push(latestPaymentReply(actor));
+  const message = replies.length
+    ? (await Promise.all(replies)).join('\n\n')
+    : interaction.output_text?.trim();
   if (!message) throw new AppError(502, 'The assistant returned an empty reply. Try again.');
 
   res.set('Cache-Control', 'no-store').json({ message });

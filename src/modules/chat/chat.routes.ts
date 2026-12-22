@@ -7,7 +7,7 @@ import { createChat } from './chat.controller.js';
 
 export function createChatRoutes(auth: ReturnType<typeof createAuth>) {
     const chatRouter = Router();
-    chatRouter.post('/', requireUser(auth), requireRole('CUSTOMER'), createChat);
+    chatRouter.post('/', requireUser(auth), requireRole('CUSTOMER', 'MANAGER', 'ADMIN'), createChat);
     chatRouter.use(demoRoutes);
     return chatRouter;
 }
