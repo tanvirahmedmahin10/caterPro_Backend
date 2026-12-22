@@ -1,11 +1,14 @@
 import mongoose, { Schema, type Types } from 'mongoose';
 
+export const paymentStatuses = ['PENDING', 'PAID', 'FAILED', 'REFUNDED'] as const;
+
 export interface IPayment {
   bookingId: Types.ObjectId;
   transactionId: string;
   amount: number;
   currency: 'BDT';
-  status: 'PENDING' | 'PAID' | 'FAILED' | 'REFUNDED';
+  status: (typeof paymentStatuses)[number];
+  method?: string;
   sessionKey?: string;
   checkoutUrl?: string;
   validationId?: string;
@@ -17,7 +20,8 @@ const paymentSchema = new Schema<IPayment>({
   transactionId: { type: String, required: true, unique: true, immutable: true },
   amount: { type: Number, required: true, min: 1, validate: Number.isSafeInteger, immutable: true },
   currency: { type: String, enum: ['BDT'], default: 'BDT', required: true, immutable: true },
-  status: { type: String, enum: ['PENDING', 'PAID', 'FAILED', 'REFUNDED'], default: 'PENDING', required: true },
+  status: { type: String, enum: paymentStatuses, default: 'PENDING', required: true },
+  method: { type: String, maxlength: 50 },
   sessionKey: String,
   checkoutUrl: String,
   validationId: { type: String, unique: true, sparse: true },

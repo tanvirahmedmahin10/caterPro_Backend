@@ -2,8 +2,45 @@ import type { RequestHandler, Response } from 'express';
 import env from '../../config/env.js';
 import AppError from '../../errors/AppError.js';
 import sendResponse from '../../utils/sendResponse.js';
+import type { BookingActor } from '../booking/booking.interface.js';
 import type { BookingLookup } from '../booking/booking.validation.js';
+import { paymentPageSize, type createPaymentHistoryService } from './payment-history.service.js';
+import { paymentStatuses } from './payment.model.js';
 import { initializePayment, verifySslcommerzPayment } from './payment.service.js';
+
+function paymentPage(value: unknown) {
+  if (value === undefined) return 1;
+  if (typeof value !== 'string' || !/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(Number(value) * paymentPageSize)) {
+    throw new AppError(400, 'Invalid payment page');
+  }
+  return Number(value);
+}
+
+export function createPaymentHistoryController(history: ReturnType<typeof createPaymentHistoryService>) {
+  const list: RequestHandler = async (req, res) => {
+    const { status, bookingId, page } = req.query;
+    const paymentStatus = paymentStatuses.find(value => value === status);
+    if (status !== undefined && !paymentStatus) throw new AppError(400, 'Invalid payment status');
+    if (bookingId !== undefined && (typeof bookingId !== 'string' || !/^[a-f\d]{24}$/i.test(bookingId))) {
+      throw new AppError(400, 'Invalid booking ID');
+    }
+    const data = await history.list(res.locals.user as BookingActor, { page: paymentPage(page), status: paymentStatus, bookingId });
+    sendResponse(res, 200, 'Payments retrieved', data);
+  };
+
+  const detail: RequestHandler = async (req, res) => {
+    const { id } = req.params;
+    if (typeof id !== 'string' || !/^[a-f\d]{24}$/i.test(id)) throw new AppError(400, 'Invalid payment ID');
+    sendResponse(res, 200, 'Payment retrieved', await history.detail(res.locals.user as BookingActor, id));
+  };
+
+  const listAwaiting: RequestHandler = async (req, res) => {
+    const data = await history.listAwaiting(res.locals.user as BookingActor, paymentPage(req.query.page));
+    sendResponse(res, 200, 'Awaiting payments retrieved', data);
+  };
+
+  return { list, detail, listAwaiting };
+}
 
 export const startCheckout: RequestHandler = async (req, res) => {
   if (req.body !== undefined && (

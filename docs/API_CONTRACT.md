@@ -32,7 +32,9 @@ Business prefix /api/v1. All paths below are relative except Better Auth. Public
 | PATCH /bookings/:id/issue | Implemented. Admin only. Record and resolve a report on the booking with an audit trail |
 | POST /bookings/:id/payments | Implemented. C own completed, unpaid booking. Reserve or reuse an SSLCommerz sandbox checkout and return `data.checkoutUrl`. No amount input |
 | POST /payments/sslcommerz/{success,fail,cancel,ipn} | SSLCommerz form callbacks. Successful notifications require independent server verification before settlement |
-| GET /payments, GET /payments/:id | C own, M related booking, A all. Filter status and booking. Show method, amount, transaction ID, status and permitted party information |
+| GET /payments | C own, M related bookings, A all. Optional `status`, `bookingId` (Mongo ID), and one-based `page`. Returns `data.payments`, `total`, `page`, and `pageSize` (20). Records include the transaction ID, saved amount in BDT minor units, status, dates, booking reference, package and recorded method. Managers see customer names. Admins see both customer and manager names |
+| GET /payments/:id | Same role scopes as the list. Looks up a saved payment by Mongo ID. Missing or out-of-scope records return 404 |
+| GET /payments/awaiting | M related bookings, A all. Lists completed bookings with a pending or failed payment status. Optional `page`. Returns `data.bookings`, paging, outstanding count and amount (`total`, `totalAwaiting`) and verified revenue (`totalReceived`) |
 | POST /bookings/:id/reviews | Implemented. C own completed and paid booking. One review per booking |
 | GET /reviews | Implemented. Latest six published testimonials. Public |
 | GET /analytics/overview | Implemented. C self, M own, A platform. Returns metrics for the role in the authenticated session |
@@ -158,6 +160,8 @@ The optional `reason` is accepted only for rejection or cancellation. A status r
 Set `SSLCOMMERZ_IS_SANDBOX=true`, `SSLCOMMERZ_STORE_ID` and `SSLCOMMERZ_STORE_PASSWORD` in the backend environment. Restart the backend. The success, failure and cancellation return URLs default to `/api/v1/payments/sslcommerz/{success,fail,cancel}` on `BETTER_AUTH_URL`. Set explicit return URLs if the API uses a different public origin.
 
 For a completed unpaid booking, send `POST /api/v1/bookings/{{bookingMongoId}}/payments` with the customer's session cookie and bearer token. Omit the request body. The server reserves a pending Payment with the frozen total in minor units, sends its exact BDT decimal equivalent to SSLCommerz, and returns the hosted URL. Repeated requests reuse a saved checkout URL. A definite initialization rejection allows a later attempt. An unknown outcome keeps its reservation pending to avoid a second charge attempt.
+
+Payment history uses saved attempts, including failed attempts, and joins bookings to enforce ownership. Outstanding balances use completed unpaid bookings even when checkout has never started. Successful settlements save the gateway method label when available. Older records may omit it. History responses exclude checkout URLs, session keys, validation IDs and card numbers.
 
 For a successful browser return or IPN, the server looks up the saved transaction and uses the SSLCommerz Order Validation API to verify the status, validation ID, transaction ID, amount, BDT currency and low risk. It sets the payment and completed booking to `PAID` in one MongoDB transaction, which requires a replica set or sharded cluster. Repeated verified notifications are safe. Set `SSLCOMMERZ_IPN_URL` to the API’s publicly reachable `/api/v1/payments/sslcommerz/ipn` for server-to-server notifications.
 

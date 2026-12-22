@@ -8,6 +8,7 @@ import { createPackageRoutes } from '../modules/package/package.route.js';
 import { reviewRoutes } from '../modules/review/review.route.js';
 import { createAnalyticsRoutes } from '../modules/analytics/analytics.route.js';
 import { createChatRoutes } from '../modules/chat/chat.routes.js';
+import { createPaymentHistoryRoutes } from '../modules/payment/payment.route.js';
 
 export default function createRoutes(auth?: ReturnType<typeof createAuth>) {
   const router = Router();
@@ -16,6 +17,7 @@ export default function createRoutes(auth?: ReturnType<typeof createAuth>) {
   router.use('/categories', createCategoryRoutes(auth));
   router.use('/reviews', reviewRoutes);
   if (auth) {
+    router.use('/payments', createPaymentHistoryRoutes(auth));
     router.use('/analytics', createAnalyticsRoutes(auth));
     router.use('/users', createUserRoleRoutes(auth));
     const packages = createPackageRoutes(auth);

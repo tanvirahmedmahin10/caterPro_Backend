@@ -479,6 +479,7 @@ test('bookings validate the event, freeze package data, and scope reads by role'
     const verified = {
       status: 'VALID', tran_id: attempts[0].transactionId, val_id: fields.val_id,
       amount: '10000.00', currency: 'BDT', currency_type: 'BDT', risk_level: '0',
+      card_type: 'VISA-Brac bank', card_no: 'fixture-card',
     };
     assert.equal((await notify('ipn', fields)).status, 502);
     await expectResult('success', 'pending', fields);
@@ -507,6 +508,8 @@ test('bookings validate the event, freeze package data, and scope reads by role'
     assert.equal(validationRequest.searchParams.get('store_id'), 'fixture-store');
     assert.equal(paymentWrite.mock.calls.at(-1).arguments[2].session, session);
     assert.equal(attempts[0].status, 'PAID');
+    assert.equal(attempts[0].method, 'VISA-Brac bank');
+    assert.equal(attempts[0].card_no, undefined);
     assert.equal(attempts[0].validationId, fields.val_id);
     assert.ok(attempts[0].paidAt instanceof Date);
     assert.equal(records[0].paidAt, attempts[0].paidAt);
@@ -531,6 +534,78 @@ test('bookings validate the event, freeze package data, and scope reads by role'
     assert.equal(records[0].paymentStatus, 'PAID');
     assert.equal((await request('POST', checkout, customer)).status, 409);
   });
+  await t.test('payment history scopes lists, details, and outstanding balances by role', async (historyTest) => {
+    const paymentId = new mongoose.Types.ObjectId();
+    const otherPaymentId = new mongoose.Types.ObjectId();
+    const payments = [
+      { _id: paymentId, bookingId: booking._id, transactionId: 'CP-fixture-paid', status: 'PAID', amount: 1000000 },
+      { _id: otherPaymentId, bookingId: second._id, transactionId: 'CP-fixture-failed', status: 'FAILED', amount: 1000000 },
+    ];
+    const readPayments = historyTest.mock.method(Payment, 'aggregate', ([filter, join, unwind, projection]) => {
+      assert.equal(join.$lookup.localField, 'bookingId');
+      const scope = join.$lookup.pipeline[0].$match;
+      const rows = payments.filter(row => matches(row, filter.$match)).flatMap((row) => {
+        const saved = records.find(item => String(item._id) === row.bookingId && matches(item, scope));
+        return saved ? [{ ...row, customerId: saved.customerId, managerId: saved.managerId }] : [];
+      });
+      if (projection.$group) {
+        assert.equal(filter.$match.status, 'PAID');
+        assert.ok(filter.$match.validationId);
+        assert.equal(unwind.$unwind.preserveNullAndEmptyArrays, false);
+        return { exec: async () => [{ amount: scope.managerId === otherManager.user.id ? 0 : 1000000 }] };
+      }
+      assert.ok(projection.$project.transactionId);
+      for (const key of ['sessionKey', 'checkoutUrl', 'validationId']) assert.equal(projection.$project[key], undefined);
+      return { exec: async () => filter.$match._id ? rows : [{ rows, totals: [{ count: rows.length }] }] };
+    });
+    const readAwaiting = historyTest.mock.method(Booking, 'aggregate', ([filter]) => {
+      assert.deepEqual(filter.$match.paymentStatus, { $in: ['PENDING', 'FAILED'] });
+      assert.equal(filter.$match.bookingStatus, 'COMPLETED');
+      return { exec: async () => [{ rows: [], totals: [] }] };
+    });
+    const paymentRequest = (path, who) => fetch(`${base}/api/v1/payments${path}`, { headers: { origin, ...who?.headers } });
+
+    assert.equal((await paymentRequest('')).status, 401);
+    assert.equal((await paymentRequest('/awaiting', customer)).status, 403);
+    assert.equal(readPayments.mock.callCount(), 0);
+    assert.equal(readAwaiting.mock.callCount(), 0);
+
+    for (const [who, ids, expectedScope] of [
+      [customer, [paymentId], { customerId: customer.user.id }],
+      [otherCustomer, [otherPaymentId], { customerId: otherCustomer.user.id }],
+      [manager, [paymentId, otherPaymentId], { managerId: manager.user.id }],
+      [otherManager, [], { managerId: otherManager.user.id }],
+      [admin, [paymentId, otherPaymentId], {}],
+    ]) {
+      const response = await paymentRequest('', who);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      const { data: result } = await response.json();
+      assert.deepEqual(result.payments.map(({ _id }) => _id), ids.map(String));
+      assert.deepEqual(readPayments.mock.calls.at(-1).arguments[0][1].$lookup.pipeline[0].$match, expectedScope);
+      assert.ok(result.payments.every(row => !('customerId' in row) && !('managerId' in row)));
+    }
+
+    for (const who of [otherCustomer, otherManager]) assert.equal((await paymentRequest(`/${paymentId}`, who)).status, 404);
+    const { data: own } = await (await paymentRequest(`/${paymentId}`, customer)).json();
+    assert.equal(own.customerName, undefined);
+    assert.equal(own.managerName, undefined);
+    const { data: managed } = await (await paymentRequest(`/${paymentId}`, manager)).json();
+    assert.equal(managed.customerName, 'customer');
+    assert.equal(managed.managerName, undefined);
+    const { data: oversight } = await (await paymentRequest(`/${paymentId}`, admin)).json();
+    assert.equal(oversight.managerName, 'manager');
+    const { data: filtered } = await (await paymentRequest(`?status=FAILED&bookingId=${second._id}`, admin)).json();
+    assert.deepEqual(filtered.payments.map(({ _id }) => _id), [String(otherPaymentId)]);
+    for (const path of ['?status=INVALID', '?page=0', '?bookingId=bad', '/bad']) {
+      assert.equal((await paymentRequest(path, admin)).status, 400);
+    }
+    const { data: summary } = await (await paymentRequest('/awaiting', manager)).json();
+    assert.equal(summary.totalReceived, 1000000);
+    assert.equal(summary.totalAwaiting, 0);
+    assert.equal(readAwaiting.mock.calls[0].arguments[0][0].$match.managerId, manager.user.id);
+  });
+
   await t.test('eligible customers publish one review per booking and public readers see only recent testimonials', async (reviewTest) => {
     const publicUrl = `${base}/api/v1/reviews`;
     const reviewPath = `${path}/reviews`;

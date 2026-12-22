@@ -129,6 +129,7 @@ type GatewayValidation = {
   currency?: unknown;
   currency_type?: unknown;
   risk_level?: unknown;
+  card_type?: unknown;
 };
 
 async function requestGatewayValidation(validationId: string): Promise<GatewayValidation> {
@@ -170,10 +171,12 @@ export async function verifySslcommerzPayment(transactionId: unknown, validation
       (data.risk_level !== '0' && data.risk_level !== 0)) return false;
 
   const paidAt = new Date();
+  const gatewayMethod = typeof data.card_type === 'string' ? data.card_type.trim() : '';
+  const method = /^[a-z][a-z .&()/_-]{0,49}$/i.test(gatewayMethod) ? gatewayMethod : undefined;
   return Booking.db.transaction(async (session) => {
     const payment = await Payment.updateOne(
       { _id: attempt._id, status: 'PENDING' },
-      { $set: { status: 'PAID', paidAt, validationId } },
+      { $set: { status: 'PAID', paidAt, validationId, ...(method && { method }) } },
       { session },
     );
     if (!payment.matchedCount) {
