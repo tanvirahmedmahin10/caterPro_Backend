@@ -70,7 +70,9 @@ test('package requests validate embedded data and enforce roles and ownership', 
   const create = t.mock.method(Package, 'create', async (fields) => ({ _id: packageId, ...fields }));
   const row = { _id: packageId, categoryId, managerId: owner.user.id };
   const matchesOwner = (filter) => !filter.managerId || filter.managerId === owner.user.id || filter.managerId.$in?.includes(owner.user.id);
-  const matchingRows = (filter) => matchesOwner(filter) && filter.categoryId?.$in?.length !== 0 ? [row] : [];
+  const matchingRows = (filter) =>
+    matchesOwner(filter) && filter.categoryId?.$in?.length !== 0 &&
+    (filter.isFeatured === undefined || filter.isFeatured === row.isFeatured) ? [row] : [];
   const queryMethods = {
     sort: t.mock.fn(function () { return this; }),
     skip: t.mock.fn(function () { return this; }),
@@ -163,6 +165,13 @@ test('package requests validate embedded data and enforce roles and ownership', 
   assert.deepEqual(find.mock.calls.at(-1).arguments, [publicBase]);
   assert.deepEqual(queryMethods.sort.mock.calls.at(-1).arguments, [{ _id: -1 }]);
   assert.deepEqual(queryMethods.limit.mock.calls.at(-1).arguments, [6]);
+  const featuredPath = '/packages?isFeatured=true&sort=newest&limit=6';
+  assert.deepEqual((await (await request('GET', featuredPath)).json()).data, []);
+  assert.deepEqual(find.mock.calls.at(-1).arguments, [{ ...publicBase, isFeatured: true }]);
+  row.isFeatured = true;
+  assert.deepEqual((await (await request('GET', featuredPath)).json()).data, [row]);
+  assert.equal((await request('GET', '/packages?isFeatured=yes')).status, 400);
+
   const missingCategory = await request('GET', `/packages?categoryId=${packageId}`);
   assert.deepEqual((await missingCategory.json()).data, []);
 

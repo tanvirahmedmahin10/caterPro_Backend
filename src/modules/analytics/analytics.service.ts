@@ -6,6 +6,7 @@ import { Payment, verifiedPaymentFilter } from '../payment/payment.model.js';
 import { withPaymentRecordStatus } from '../payment/payment.service.js';
 
 const recentBookingLimit = 5;
+const bookingDecisionStatuses = ['CONFIRMED', 'REJECTED'] as const;
 const popularPackageLimit = 5;
 const reportingTimezone = 'Asia/Dhaka';
 
@@ -22,6 +23,13 @@ type BookingBreakdown = {
   recentBookings?: (Pick<IBooking,
     'bookingId' | 'eventName' | 'eventDate' | 'bookingStatus' | 'paymentStatus' | 'totalAmount' | 'createdAt'
   > & { _id: Types.ObjectId; packageName: string })[];
+  bookingNotifications?: {
+    _id: Types.ObjectId;
+    eventName: string;
+    status: (typeof bookingDecisionStatuses)[number];
+    updatedAt: Date;
+    note?: string;
+  }[];
   bookingStatusDistribution?: { status: TBookingStatus; count: number }[];
   popularPackages?: { packageId: Types.ObjectId; packageName: string; bookingCount: number }[];
 };
@@ -54,6 +62,16 @@ function getBookingBreakdown(scope: QueryFilter<IBooking>, customerView: boolean
   };
 
   if (customerView) {
+    facets.bookingNotifications = [
+      { $match: { 'statusHistory.status': { $in: bookingDecisionStatuses } } },
+      { $unwind: '$statusHistory' },
+      { $match: { 'statusHistory.status': { $in: bookingDecisionStatuses } } },
+      { $sort: { 'statusHistory.updatedAt': -1, _id: -1 } },
+      { $limit: recentBookingLimit },
+      { $project: {
+        eventName: 1, status: '$statusHistory.status', updatedAt: '$statusHistory.updatedAt', note: '$statusHistory.note',
+      } },
+    ];
     facets.recentBookings = [
       { $sort: { createdAt: -1, _id: -1 } },
       { $limit: recentBookingLimit },
@@ -152,6 +170,7 @@ export async function getDashboardAnalytics(actor: BookingActor) {
       pendingRequests: bookingTotals?.pendingRequests ?? 0,
       confirmedBookings: bookingTotals?.confirmedBookings ?? 0,
       totalAmountPaid: paymentTotals?.amount ?? 0,
+      bookingNotifications: bookings[0]?.bookingNotifications ?? [],
       recentBookings: await withPaymentRecordStatus(bookings[0]?.recentBookings ?? []),
     };
   }

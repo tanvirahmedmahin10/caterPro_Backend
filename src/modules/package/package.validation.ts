@@ -125,8 +125,8 @@ export function managedPackageList({ query }: Pick<Request, 'query'>) {
 
 export function packageList({ query }: Pick<Request, 'query'>): PackageListQuery | null {
   const filters = parseSearch(query);
-  const { sort } = query;
-  if (!filters) return null;
+  const { sort, isFeatured } = query;
+  if (!filters || (isFeatured !== undefined && isFeatured !== 'true' && isFeatured !== 'false')) return null;
   if (sort !== undefined && sort !== 'priceAsc' && sort !== 'priceDesc' && sort !== 'newest') return null;
 
   const minPrice = query.minPrice === undefined ? undefined : parseQueryInteger(query.minPrice);
@@ -139,5 +139,8 @@ export function packageList({ query }: Pick<Request, 'query'>): PackageListQuery
   if (page === null || page < 1 || limit === null || limit < 1 || limit > 100) return null;
   if (!Number.isSafeInteger((page - 1) * limit)) return null;
 
-  return { ...filters, minPrice, maxPrice, sort, page, limit };
+  return {
+    ...filters, minPrice, maxPrice, sort, page, limit,
+    isFeatured: isFeatured === undefined ? undefined : isFeatured === 'true',
+  };
 }

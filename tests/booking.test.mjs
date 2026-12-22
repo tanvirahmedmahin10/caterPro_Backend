@@ -770,6 +770,10 @@ test('bookings validate the event, freeze package data, and scope reads by role'
       assert.equal(response.headers.get('cache-control'), 'no-store');
       return (await response.json()).data;
     };
+    const decisions = [
+      { _id: booking._id, eventName: booking.eventName, status: 'CONFIRMED', updatedAt: '2027-02-02T00:00:00Z' },
+      { _id: '507f1f77bcf86cd799439011', eventName: 'Earlier reception', status: 'REJECTED', updatedAt: '2027-02-01T00:00:00Z', note: 'Unavailable' },
+    ];
     let expectedScope = {};
     let empty = false;
     const bookingAggregate = analyticsTest.mock.method(Booking, 'aggregate', ([match, { $facet: facets }]) => {
@@ -780,14 +784,23 @@ test('bookings validate the event, freeze package data, and scope reads by role'
       if (expectedScope.customerId) {
         assert.deepEqual(facets.recentBookings[1], { $limit: 5 });
         assert.equal(facets.recentBookings[2].$project.paymentStatus, 1);
+        assert.deepEqual(facets.bookingNotifications.slice(1, 5), [
+          { $unwind: '$statusHistory' },
+          { $match: { 'statusHistory.status': { $in: ['CONFIRMED', 'REJECTED'] } } },
+          { $sort: { 'statusHistory.updatedAt': -1, _id: -1 } },
+          { $limit: 5 },
+        ]);
+        assert.equal(facets.bookingNotifications[5].$project.note, '$statusHistory.note');
         assert.equal(facets.bookingStatusDistribution, undefined);
       } else {
+        assert.equal(facets.bookingNotifications, undefined);
         assert.equal(facets.bookingStatusDistribution[0].$group._id, '$bookingStatus');
         assert.equal(facets.popularPackages[1].$group._id, '$packageId');
         assert.deepEqual(facets.popularPackages[3], { $limit: 5 });
       }
       return { exec: async () => empty ? [{ totals: [] }] : [{
         totals: [{ totalBookings: 6, pendingRequests: 2, confirmedBookings: 1, completedEvents: 3, completedAwaitingPayment: 2 }],
+        bookingNotifications: decisions,
         recentBookings: [{ _id: booking._id, bookingId: booking.bookingId, paymentStatus: 'PAID' }],
         bookingStatusDistribution: [{ status: 'COMPLETED', count: 3 }],
         popularPackages: [{ packageId: item._id, packageName: item.name, bookingCount: 6 }],
@@ -833,7 +846,7 @@ test('bookings validate the event, freeze package data, and scope reads by role'
     expectedScope = { customerId: customer.user.id };
     assert.deepEqual(await overview(customer, `?customerId=${otherCustomer.user.id}&role=ADMIN`), {
       currency: 'BDT', totalBookings: 6, pendingRequests: 2, confirmedBookings: 1,
-      completedEvents: 3, totalAmountPaid: 0, recentBookings: [{
+      completedEvents: 3, totalAmountPaid: 0, bookingNotifications: decisions, recentBookings: [{
         _id: booking._id, bookingId: booking.bookingId, paymentStatus: 'PAID', paymentRecordMissing: true,
       }],
     });

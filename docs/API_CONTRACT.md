@@ -47,7 +47,7 @@ The assistant uses the same catalog eligibility rules as `GET /packages`. It mat
 
 Public package and category pagination default to page 1 and limit 12, with maximum limit 100. Reject invalid IDs, dates, ranges, sort keys and unexpected body fields.
 
-GET /packages accepts optional `search` (case-insensitive substring of the package name), `categoryId`, inclusive `minPrice` and `maxPrice` (nonnegative integers in the same minor units as `pricePerPerson`), and `sort=priceAsc`, `sort=priceDesc`, or `sort=newest`. Pagination uses `page` and `limit`. The default order is `_id` ascending. The homepage uses `sort=newest&limit=6` for descending ObjectId order, which includes directly imported packages without timestamps. Equal prices are also ordered by `_id` ascending. The response keeps the package array in `data` and reports `meta.page`, `meta.limit`, `meta.total`, and `meta.totalPages`. The total counts public packages matching all filters before pagination.
+GET /packages accepts optional `search` (case-insensitive substring of the package name), `categoryId`, inclusive `minPrice` and `maxPrice` (nonnegative integers in the same minor units as `pricePerPerson`), `isFeatured` (`true` or `false`), and `sort=priceAsc`, `sort=priceDesc`, or `sort=newest`. Pagination uses `page` and `limit`. The default order is `_id` ascending. The homepage uses `isFeatured=true&sort=newest&limit=6` to show only public packages featured by an admin. The newest sort uses descending ObjectId order, which includes directly imported packages without timestamps. Equal prices are ordered by `_id` ascending. The response keeps the package array in `data` and reports `meta.page`, `meta.limit`, `meta.total`, and `meta.totalPages`. The total counts public packages matching all filters before pagination.
 
 ### Google sign-in
 
@@ -185,6 +185,8 @@ Send `POST /api/v1/bookings/{{bookingMongoId}}/reviews` with the customer's sess
 ## Dashboard analytics
 
 Call `GET /api/v1/analytics/overview` with the session cookie and bearer token. No request body or scope parameters are needed. The current role and account determine which metrics are returned.
+
+The customer response includes up to five `bookingNotifications` from that customer's booking history, newest first. Each notification includes the booking `_id`, `eventName`, `status` (`CONFIRMED` or `REJECTED`), `updatedAt`, and the manager's `note` when present.
 
 | Role | Response fields in `data` |
 | --- | --- |

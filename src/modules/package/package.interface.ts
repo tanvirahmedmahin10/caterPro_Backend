@@ -35,6 +35,7 @@ export type ManagedPackageQuery = PackageSearch & { isVisible?: boolean; manager
 export type PackageListQuery = PackageSearch & {
   minPrice?: number;
   maxPrice?: number;
+  isFeatured?: boolean;
   sort?: 'priceAsc' | 'priceDesc' | 'newest';
   page: number;
   limit: number;

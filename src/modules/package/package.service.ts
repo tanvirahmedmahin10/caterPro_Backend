@@ -104,8 +104,9 @@ export function createPackageService(auth: ReturnType<typeof createAuth>) {
       return categoryService.withActiveCategory(input.categoryId, () => Package.create(packageData));
     },
 
-    async listPublic({ search, categoryId, minPrice, maxPrice, sort, page, limit }: PackageListQuery) {
+    async listPublic({ search, categoryId, minPrice, maxPrice, isFeatured, sort, page, limit }: PackageListQuery) {
       const filter: QueryFilter<IPackage> = await publicPackages(categoryId);
+      if (isFeatured !== undefined) filter.isFeatured = isFeatured;
       if (search) filter.name = nameSearch(search);
 
       const priceRange: { $gte?: number; $lte?: number } = {};
