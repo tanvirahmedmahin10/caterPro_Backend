@@ -103,6 +103,25 @@ test('readiness fails closed when disconnected and returns safe headers', async 
   assert.deepEqual(await response.json(), { success: false, message: 'Service unavailable' });
 });
 
+test('readiness uses the database ping when the connection state is stale', async (t) => {
+  const connection = mongoose.connection;
+  const originalDb = connection.db;
+  t.after(() => { connection.db = originalDb; });
+  let reachable = true;
+  connection.db = {
+    async command(command, options) {
+      assert.deepEqual(command, { ping: 1 });
+      assert.equal(options.timeoutMS, 2000);
+      if (!reachable) throw new Error('Unreachable');
+      return { ok: 1 };
+    },
+  };
+  assert.equal(connection.readyState, 0);
+  assert.equal((await request('/api/v1/health')).status, 200);
+  reachable = false;
+  assert.equal((await request('/api/v1/health')).status, 503);
+});
+
 test('Mongoose input errors are sanitized', async () => {
   for (const kind of Object.keys(invalidInputs)) {
     const response = await request('/errors/' + kind);
