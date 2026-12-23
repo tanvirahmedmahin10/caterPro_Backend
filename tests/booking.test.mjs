@@ -150,6 +150,15 @@ test('bookings validate the event, freeze package data, and scope reads by role'
     assert.equal((await request('POST', '', customer, { ...input, ...changes })).status, 400, JSON.stringify(changes));
   }
   assert.equal(findPackage.mock.callCount(), 0);
+  for (const [changes, message] of [
+    [{ eventDate: '2000-01-01' }, 'Choose a valid event date after today in Dhaka.'],
+    [{ guestCount: 0 }, 'Guest count must be a positive whole number.'],
+    [{ eventType: ' ' }, 'Enter an event type of up to 100 characters.'],
+  ]) {
+    const response = await request('POST', '', customer, { ...input, ...changes });
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { success: false, message });
+  }
   assert.equal((await request('POST', '', customer, { ...input, guestCount: 19 })).status, 400);
   assert.equal((await request('POST', '', customer, { ...input, guestCount: Number.MAX_SAFE_INTEGER })).status, 400);
 
@@ -705,7 +714,8 @@ test('bookings validate the event, freeze package data, and scope reads by role'
         assert.equal(filter.$match.status, 'PAID');
         assert.ok(filter.$match.validationId);
         assert.equal(unwind.$unwind.preserveNullAndEmptyArrays, false);
-        return { exec: async () => [{ amount: scope.managerId === otherManager.user.id ? 0 : 1000000 }] };
+        assert.deepEqual(projection.$group.count, { $sum: 1 });
+        return { exec: async () => scope.managerId === otherManager.user.id ? [] : [{ amount: 1000000, count: 1 }] };
       }
       assert.ok(projection.$project.transactionId);
       assert.ok(projection.$project.verified.$and);
@@ -756,6 +766,9 @@ test('bookings validate the event, freeze package data, and scope reads by role'
     }
     const { data: summary } = await (await paymentRequest('/awaiting', manager)).json();
     assert.equal(summary.totalReceived, 1000000);
+    assert.equal(summary.successfulTransactions, 1);
+    const { data: emptySummary } = await (await paymentRequest('/awaiting', otherManager)).json();
+    assert.equal(emptySummary.successfulTransactions, 0);
     assert.equal(summary.totalAwaiting, 0);
     assert.equal(readAwaiting.mock.calls[0].arguments[0][0].$match.managerId, manager.user.id);
   });

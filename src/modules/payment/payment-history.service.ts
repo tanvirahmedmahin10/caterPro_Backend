@@ -111,10 +111,10 @@ export function createPaymentHistoryService(auth: ReturnType<typeof createAuth>)
             totals: [{ $group: { _id: null, count: { $sum: 1 }, amount: { $sum: '$totalAmount' } } }],
           } },
         ]).exec(),
-        Payment.aggregate<{ amount: number }>([
+        Payment.aggregate<{ amount: number; count: number }>([
           { $match: verifiedPaymentFilter },
           ...joinPermittedBooking(actor),
-          { $group: { _id: null, amount: { $sum: '$amount' } } },
+          { $group: { _id: null, amount: { $sum: '$amount' }, count: { $sum: 1 } } },
         ]).exec(),
       ]);
       const result = awaiting[0];
@@ -122,6 +122,7 @@ export function createPaymentHistoryService(auth: ReturnType<typeof createAuth>)
       return {
         bookings: await withPartyNames(result?.rows ?? [], actor),
         total: totals?.count ?? 0, totalAwaiting: totals?.amount ?? 0, totalReceived: revenue[0]?.amount ?? 0,
+        successfulTransactions: revenue[0]?.count ?? 0,
         page, pageSize,
       };
     },

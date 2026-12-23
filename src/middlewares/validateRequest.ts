@@ -1,16 +1,13 @@
 import type { Request, RequestHandler } from 'express';
-import AppError from '../errors/AppError.js';
 
 type RequestInput = Pick<Request, 'params' | 'query'> & { body: unknown };
 
-export default function validateRequest<T>(
-  parse: (input: RequestInput) => T | null,
+// Validators throw a public AppError with the specific correction on failure.
+export default function validateRequest<T extends object>(
+  parse: (input: RequestInput) => T,
 ): RequestHandler {
   return (req, res, next) => {
-    const data = parse({ body: req.body, params: req.params, query: req.query });
-    if (data === null) return next(new AppError(400, 'Invalid request data'));
-
-    res.locals.validated = data;
+    res.locals.validated = parse({ body: req.body, params: req.params, query: req.query });
     next();
   };
 }

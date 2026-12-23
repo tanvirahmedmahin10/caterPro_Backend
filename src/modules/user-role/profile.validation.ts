@@ -20,17 +20,17 @@ const limits = {
   businessImage: 2048,
 } satisfies Record<PersonalField | BusinessField, number>;
 
-export function profileUpdate({ body }: { body: unknown }): ProfileChanges | null {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
+export function profileUpdate({ body }: { body: unknown }): ProfileChanges {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new AppError(400, 'Provide the profile fields to update.');
   const entries = Object.entries(body);
-  if (!entries.length) return null;
+  if (!entries.length) throw new AppError(400, 'Provide at least one profile field to update.');
 
   const changes: ProfileChanges = {};
   for (const [key, value] of entries) {
-    if (!Object.hasOwn(limits, key) || typeof value !== 'string') return null;
+    if (!Object.hasOwn(limits, key) || typeof value !== 'string') throw new AppError(400, 'Only editable profile fields with text values are allowed.');
     const field = key as keyof ProfileChanges;
     const text = value.trim();
-    if (text.length > limits[field]) return null;
+    if (text.length > limits[field]) throw new AppError(400, `Use up to ${limits[field]} characters for ${field.replace(/[A-Z]/g, letter => ' ' + letter.toLowerCase())}.`);
     if (field === 'name' && !text) throw new AppError(400, 'Enter your name.');
     if (field === 'phoneNumber' || (field === 'businessPhone' && text)) {
       const phone = normalizePhoneNumber(text);

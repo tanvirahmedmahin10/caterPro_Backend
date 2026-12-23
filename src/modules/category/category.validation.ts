@@ -1,3 +1,4 @@
+import AppError from '../../errors/AppError.js';
 import type { Request } from 'express';
 import mongoose from 'mongoose';
 import type { CategoryInput, CategoryList, CategoryLookup, CategoryUpdate } from './category.interface.js';
@@ -10,32 +11,34 @@ export function isCategoryImageUrl(value: string): boolean {
   return Boolean(url && (url.protocol === 'http:' || url.protocol === 'https:') && !url.username && !url.password);
 }
 
-export function categoryUpdate({ body }: { body: unknown }): CategoryUpdate | null {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
+export function categoryUpdate({ body }: { body: unknown }): CategoryUpdate {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new AppError(400, 'Provide the category details.');
   const entries = Object.entries(body);
-  if (!entries.length) return null;
+  if (!entries.length) throw new AppError(400, 'Provide at least one category field.');
 
   const fields: CategoryUpdate = {};
   for (const [key, value] of entries) {
     if (key === 'isActive') {
-      if (typeof value !== 'boolean') return null;
+      if (typeof value !== 'boolean') throw new AppError(400, 'Choose whether the category is active.');
       fields.isActive = value;
     } else if (key === 'name' || key === 'description' || key === 'image') {
-      if (typeof value !== 'string') return null;
+      if (typeof value !== 'string') throw new AppError(400, `Enter text for the category ${key}.`);
       const text = value.trim();
-      if (!text || text.length > categoryTextLimits[key]) return null;
-      if (key === 'image' && !isCategoryImageUrl(text)) return null;
+      if (!text || text.length > categoryTextLimits[key]) throw new AppError(400, `Enter a category ${key} of up to ${categoryTextLimits[key]} characters.`);
+      if (key === 'image' && !isCategoryImageUrl(text)) throw new AppError(400, 'Enter a valid HTTP or HTTPS category image URL.');
       fields[key] = text;
     } else {
-      return null;
+      throw new AppError(400, 'Submit only editable category fields.');
     }
   }
   return fields;
 }
 
-export function categoryCreate(input: { body: unknown }): CategoryInput | null {
+export function categoryCreate(input: { body: unknown }): CategoryInput {
   const fields = categoryUpdate(input);
-  if (!fields?.name || !fields.description || !fields.image) return null;
+  if (!fields.name) throw new AppError(400, 'Enter a category name.');
+  if (!fields.description) throw new AppError(400, 'Enter a category description.');
+  if (!fields.image) throw new AppError(400, 'Enter a category image URL.');
   return { ...fields, name: fields.name, description: fields.description, image: fields.image };
 }
 
@@ -52,34 +55,35 @@ function parsePositiveInteger(value: unknown): number | null {
 
 export function categoryOptions({ query }: Pick<Request, 'query'>) {
   const includeInactive = parseIncludeInactive(query.includeInactive);
-  return includeInactive === null ? null : { includeInactive };
+  if (includeInactive === null) throw new AppError(400, 'Choose whether to include inactive categories.');
+  return { includeInactive };
 }
 
-export function categoryList(input: Pick<Request, 'query'>): CategoryList | null {
+export function categoryList(input: Pick<Request, 'query'>): CategoryList {
   const options = categoryOptions(input);
   const { query } = input;
   const page = query.page === undefined ? 1 : parsePositiveInteger(query.page);
   const limit = query.limit === undefined ? 12 : parsePositiveInteger(query.limit);
   const validPagination = page !== null && limit !== null && limit <= 100 &&
     Number.isSafeInteger((page - 1) * limit);
-  if (!options || !validPagination) return null;
+  if (!validPagination) throw new AppError(400, 'Choose a positive page number and a page size from 1 to 100.');
   return { ...options, page, limit };
 }
 
-export function categoryId({ params }: Pick<Request, 'params'>): { id: string } | null {
+export function categoryId({ params }: Pick<Request, 'params'>): { id: string } {
   const { id } = params;
-  return typeof id === 'string' && mongoose.isObjectIdOrHexString(id) ? { id } : null;
+  if (typeof id !== 'string' || !mongoose.isObjectIdOrHexString(id)) throw new AppError(400, 'Select a valid category.');
+  return { id };
 }
 
-export function categoryLookup(input: Pick<Request, 'params' | 'query'>): CategoryLookup | null {
+export function categoryLookup(input: Pick<Request, 'params' | 'query'>): CategoryLookup {
   const params = categoryId(input);
-  const includeInactive = parseIncludeInactive(input.query.includeInactive);
-  if (!params || includeInactive === null) return null;
+  const { includeInactive } = categoryOptions(input);
   return { ...params, includeInactive };
 }
 
 export function categoryPatch(input: Pick<Request, 'params'> & { body: unknown }) {
   const params = categoryId(input);
   const changes = categoryUpdate(input);
-  return params && changes ? { ...params, changes } : null;
+  return { ...params, changes };
 }

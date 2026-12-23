@@ -181,7 +181,7 @@ test('booking validation keeps only a valid ObjectId and rejects malformed IDs',
   for (const value of ['secret', 'z'.repeat(24), '1'.repeat(12)]) {
     const response = await request('/validate/' + value);
     assert.equal(response.status, 400);
-    assert.deepEqual(await response.json(), { success: false, message: 'Invalid request data' });
+    assert.deepEqual(await response.json(), { success: false, message: 'Select a valid booking.' });
   }
 });
 

@@ -96,6 +96,14 @@ test('package requests validate embedded data and enforce roles and ownership', 
   ]) {
     assert.equal((await request('POST', '/packages', owner, { ...input, ...changes })).status, 400);
   }
+  for (const [changes, message] of [
+    [{ pricePerPerson: 0 }, 'Enter a positive price per person with up to two decimal places.'],
+    [{ menuItems: [] }, 'Add at least one menu item.'],
+  ]) {
+    const response = await request('POST', '/packages', owner, { ...input, ...changes });
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { success: false, message });
+  }
   assert.equal((await request('POST', '/packages', owner, { ...input, isFeatured: true })).status, 403);
   assert.equal(create.mock.callCount(), 0);
 
