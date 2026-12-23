@@ -166,7 +166,7 @@ The optional `reason` is accepted only for rejection or cancellation. A status r
 
 Set `SSLCOMMERZ_IS_SANDBOX=true`, `SSLCOMMERZ_STORE_ID` and `SSLCOMMERZ_STORE_PASSWORD` in the backend environment. Restart the backend. The success, failure and cancellation return URLs default to `/api/v1/payments/sslcommerz/{success,fail,cancel}` on `BETTER_AUTH_URL`. Set explicit return URLs if the API uses a different public origin.
 
-For a completed unpaid booking, send `POST /api/v1/bookings/{{bookingMongoId}}/payments` with the customer's session cookie and bearer token. Omit the request body. The server reserves a pending Payment with the frozen total in minor units, sends its exact BDT decimal equivalent to SSLCommerz, and returns the hosted URL. Repeated requests reuse a saved checkout URL. A definite initialization rejection allows a later attempt. An unknown outcome keeps its reservation pending to avoid a second charge attempt.
+For a completed unpaid booking, send `POST /api/v1/bookings/{{bookingMongoId}}/payments` with the customer's session cookie and bearer token. Omit the request body. The server reserves a pending Payment with the frozen total in minor units, sends its exact BDT decimal equivalent to SSLCommerz, and returns the hosted URL. Repeated requests reuse a saved checkout URL. A definite initialization rejection allows a later attempt. A retry may replace an incomplete initialization after 60 seconds only if neither a checkout URL nor a session key was saved. Saved checkout sessions are reused. Checkout and the In Progress and Completed transitions require the scheduled event time to have arrived.
 
 Payment history uses saved attempts, including failed attempts, and joins bookings to enforce ownership. Outstanding balances use completed unpaid bookings even when checkout has never started. Successful settlements save the gateway method label when available. Older records may omit it. History responses exclude checkout URLs, session keys, validation IDs and card numbers.
 
@@ -176,7 +176,7 @@ To test refund verification, use an already refunded synthetic sandbox payment i
 
 For a successful browser return or IPN, the server looks up the saved transaction and uses the SSLCommerz Order Validation API to verify the status, validation ID, transaction ID, amount, BDT currency and low risk. It sets the payment and completed booking to `PAID` in one MongoDB transaction, which requires a replica set or sharded cluster. Repeated verified notifications are safe. Set `SSLCOMMERZ_IPN_URL` to the API’s publicly reachable `/api/v1/payments/sslcommerz/ipn` for server-to-server notifications.
 
-Browser returns redirect to `/payments/success` after verification and settlement, `/payments/pending` if verification is unconfirmed, or `/payments/failed` or `/payments/cancelled` for the corresponding outcome. Failed, cancelled and unverified notifications leave the saved payment state unchanged. My Bookings shows the status returned by the Booking API.
+Browser returns redirect to `/payments/success?paymentId=<id>` after verification and settlement. The frontend checks the signed-in customer’s payment detail for `verified: true` before displaying success. Other returns use `/payments/pending` if verification is unconfirmed, or `/payments/failed` or `/payments/cancelled` for the corresponding outcome. Failed, cancelled and unverified notifications leave the saved payment state unchanged. My Bookings shows the status returned by the Booking API.
 
 ## Customer reviews
 

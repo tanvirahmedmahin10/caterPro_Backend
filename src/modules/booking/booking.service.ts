@@ -166,6 +166,7 @@ export function createBookingService(auth: ReturnType<typeof createAuth>) {
       const updated = await Booking.findOneAndUpdate(
         {
           ...scope, bookingStatus: transition.from,
+          ...((status === 'IN_PROGRESS' || status === 'COMPLETED') && { eventDate: { $lte: now } }),
           ...(actor.role === 'MANAGER' && { moderationHeld: { $ne: true } }),
         },
         { $set: changes, $push: { statusHistory: history } },
@@ -175,6 +176,10 @@ export function createBookingService(auth: ReturnType<typeof createAuth>) {
       if (!await Booking.exists(scope)) throw new AppError(404, 'Booking not found');
       if (actor.role === 'MANAGER' && await Booking.exists({ ...scope, moderationHeld: true })) {
         throw new AppError(409, 'This booking is on hold for admin review');
+      }
+      if ((status === 'IN_PROGRESS' || status === 'COMPLETED') &&
+          await Booking.exists({ ...scope, eventDate: { $gt: now } })) {
+        throw new AppError(409, 'Wait until the scheduled event time to start or complete the event.');
       }
       throw new AppError(409, 'Booking status cannot be changed from its current status');
     },

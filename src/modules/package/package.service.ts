@@ -36,19 +36,28 @@ function checkPublicationFields(actor: PackageActor, changes: PackageUpdate): vo
 }
 
 export function createPackageService(auth: ReturnType<typeof createAuth>) {
-  async function publicPackages(categoryId?: string) {
+  async function activeManagerIds() {
     const { adapter } = await auth.$context;
+    const ids: string[] = [];
+    const limit = 100;
+    for (let offset = 0; ; offset += limit) {
+      const page = await adapter.findMany<{ id: string }>({
+        model: 'user', where: activeManager, select: ['id'],
+        sortBy: { field: 'id', direction: 'asc' }, offset, limit,
+      });
+      ids.push(...page.map(({ id }) => id));
+      if (page.length < limit) return ids;
+    }
+  }
+
+  async function publicPackages(categoryId?: string) {
     const [managers, categories] = await Promise.all([
-      adapter.findMany<{ id: string }>({
-        model: 'user',
-        where: activeManager,
-        select: ['id'],
-      }),
+      activeManagerIds(),
       Category.distinct('_id', categoryId ? { _id: categoryId, isActive: true } : { isActive: true }),
     ]);
     return {
       ...published,
-      managerId: { $in: managers.map(({ id }) => id) },
+      managerId: { $in: managers },
       categoryId: { $in: categories },
     };
   }

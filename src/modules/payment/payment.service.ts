@@ -91,7 +91,7 @@ async function requestGatewaySession(booking: IBooking, transactionId: string, c
     return { sessionKey: data.sessionkey, checkoutUrl: url.href };
   } catch {
     // An unknown outcome might have created a session. Keep the reservation.
-    throw new AppError(502, 'Couldn’t confirm checkout initialization with SSLCommerz.');
+    throw new AppError(502, 'Couldn’t start SSLCommerz checkout. Try again in one minute.');
   }
 }
 
@@ -100,6 +100,9 @@ export async function initializePayment(id: string, customer: Customer) {
   if (!booking) throw new AppError(404, 'Booking not found');
   if (booking.bookingStatus !== 'COMPLETED' || !['PENDING', 'FAILED'].includes(booking.paymentStatus)) {
     throw new AppError(409, 'Only completed, unpaid bookings can be paid.');
+  }
+  if (booking.eventDate > new Date()) {
+    throw new AppError(409, 'Payment is unavailable before the scheduled event time.');
   }
   if (!Number.isSafeInteger(booking.totalAmount) || booking.totalAmount < 1) {
     throw new AppError(409, 'This booking has an invalid total.');
@@ -113,7 +116,19 @@ export async function initializePayment(id: string, customer: Customer) {
     status: { $in: ['PENDING', 'PAID', 'REFUNDED'] },
   };
   const existing = await Payment.findOne(activeCheckout).lean();
-  if (existing) return returnCheckout(existing);
+  if (existing) {
+    if (existing.status !== 'PENDING' || existing.checkoutUrl || existing.sessionKey) {
+      return returnCheckout(existing);
+    }
+    // A URL is handed out only after the session is saved. Never replace a published session.
+    // Allow the 12s gateway call and database write to finish before reclaiming a stalled attempt.
+    const released = await Payment.updateOne({
+      _id: existing._id, status: 'PENDING',
+      checkoutUrl: { $exists: false }, sessionKey: { $exists: false },
+      createdAt: { $lte: new Date(Date.now() - 60_000) },
+    }, { $set: { status: 'FAILED' } });
+    if (!released.matchedCount) throw new AppError(409, 'Checkout is starting. Try again in one minute.');
+  }
 
   const transactionId = `CP-${new Types.ObjectId().toHexString()}`;
   try {
@@ -204,7 +219,7 @@ export async function verifySslcommerzPayment(transactionId: unknown, validation
 
   const attempt = await Payment.findOne({ transactionId }).lean();
   if (!attempt) return false;
-  if (attempt.status === 'PAID') return attempt.validationId === validationId;
+  if (attempt.status === 'PAID') return attempt.validationId === validationId && attempt.paidAt ? String(attempt._id) : false;
   if (attempt.status !== 'PENDING') return false;
 
   const data = await requestGatewayValidation(validationId);
@@ -214,7 +229,7 @@ export async function verifySslcommerzPayment(transactionId: unknown, validation
   const gatewayMethod = typeof data.card_type === 'string' ? data.card_type.trim() : '';
   const method = /^[a-z][a-z .&()/_-]{0,49}$/i.test(gatewayMethod) ? gatewayMethod : undefined;
   const bankTransactionId = readGatewayId(data.bank_tran_id, 80);
-  return Booking.db.transaction(async (session) => {
+  const settled = await Booking.db.transaction(async (session) => {
     const payment = await Payment.updateOne(
       { _id: attempt._id, status: 'PENDING' },
       { $set: { status: 'PAID', paidAt, validationId, ...(method && { method }), ...(bankTransactionId && { bankTransactionId }) } },
@@ -233,6 +248,7 @@ export async function verifySslcommerzPayment(transactionId: unknown, validation
     if (!booking.matchedCount) throw new AppError(409, 'The payment no longer matches an unpaid booking.');
     return true;
   });
+  return settled ? String(attempt._id) : false;
 }
 
 async function recordConfirmedOutcome(attempt: SavedPayment, refundReference?: string) {

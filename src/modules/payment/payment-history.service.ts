@@ -38,6 +38,11 @@ function joinPermittedBooking(actor: BookingActor, includeOrphans = false): Pipe
 
 const transactionFields: PipelineStage.Project = { $project: {
   bookingId: 1, transactionId: 1, amount: 1, currency: 1, status: 1, method: 1, paidAt: 1, createdAt: 1,
+  verified: { $and: [
+    { $eq: ['$status', 'PAID'] }, { $eq: ['$currency', 'BDT'] }, { $gt: ['$amount', 0] },
+    { $eq: [{ $type: '$paidAt' }, 'date'] }, { $eq: [{ $type: '$validationId' }, 'string'] },
+    { $ne: ['$validationId', ''] },
+  ] },
   bookingReference: '$booking.bookingId', packageName: '$booking.packageName',
   customerId: '$booking.customerId', managerId: '$booking.managerId',
 } };

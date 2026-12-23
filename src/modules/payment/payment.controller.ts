@@ -76,14 +76,18 @@ function verifyNotification(body: { status?: unknown; tran_id?: unknown; val_id?
   return verifySslcommerzPayment(body.tran_id, body.val_id);
 }
 
-export function redirectToPaymentResult(res: Response, page: 'success' | 'pending' | 'failed' | 'cancelled') {
+export function redirectToPaymentResult(res: Response, page: 'pending' | 'failed' | 'cancelled') {
   res.set('Cache-Control', 'no-store');
   res.redirect(303, new URL(`/payments/${page}`, env.CLIENT_ORIGIN).href);
 }
 
 export const returnFromSuccessfulCheckout: RequestHandler = async (req, res) => {
   const verified = await verifyNotification(req.body).catch(() => false);
-  redirectToPaymentResult(res, verified ? 'success' : 'pending');
+  if (typeof verified !== 'string') return redirectToPaymentResult(res, 'pending');
+  const destination = new URL('/payments/success', env.CLIENT_ORIGIN);
+  destination.searchParams.set('paymentId', verified);
+  res.set('Cache-Control', 'no-store');
+  res.redirect(303, destination.href);
 };
 
 export function returnFromUnsuccessfulCheckout(page: 'failed' | 'cancelled'): RequestHandler {

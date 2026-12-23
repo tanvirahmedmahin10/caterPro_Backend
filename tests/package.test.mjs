@@ -138,7 +138,7 @@ test('package requests validate embedded data and enforce roles and ownership', 
   assert.deepEqual((await detail.json()).data.manager, { name: 'owner', businessName: 'Fresh Table Catering' });
   const publicBase = {
     isAvailable: true, isVisible: true,
-    managerId: { $in: [owner.user.id, other.user.id] }, categoryId: { $in: [categoryId] },
+    managerId: { $in: [owner.user.id, other.user.id].sort((a, b) => a.localeCompare(b)) }, categoryId: { $in: [categoryId] },
   };
   const initialList = await request('GET', '/packages');
   assert.deepEqual((await initialList.json()).meta, { page: 1, limit: 12, total: 1, totalPages: 1 });
@@ -196,6 +196,11 @@ test('package requests validate embedded data and enforce roles and ownership', 
   assert.deepEqual(remove.mock.calls.at(-1).arguments, [{ _id: packageId, managerId: other.user.id }]);
   assert.equal((await request('DELETE', path, admin)).status, 200);
 
+  await t.test('catalog includes active managers beyond the first 100', async () => {
+    for (let i = 0; i < 103; i++) data.user.push({ id: 'extra-' + i, role: 'MANAGER', active: true });
+    assert.equal((await request('GET', '/packages')).status, 200);
+    assert.equal(new Set(find.mock.calls.at(-1).arguments[0].managerId.$in).size, 105);
+  });
   owner.user.active = false;
   assert.deepEqual((await (await request('GET', '/packages')).json()).data, []);
   assert.equal((await request('GET', path)).status, 404);

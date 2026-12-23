@@ -75,6 +75,8 @@ test('bookings validate the event, freeze package data, and scope reads by role'
     if (typeof value?.$exists === 'boolean') return Object.hasOwn(row, key) === value.$exists;
     if (typeof value?.$ne === 'boolean') return row[key] !== value.$ne;
     if (value?.$in) return value.$in.includes(row[key]);
+    if (value?.$lte) return row[key] <= value.$lte;
+    if (value?.$gt) return row[key] > value.$gt;
     if (value?.$gte) return row[key] >= value.$gte && row[key] < value.$lt;
     return String(row[key]) === String(value);
   });
@@ -271,10 +273,17 @@ test('bookings validate the event, freeze package data, and scope reads by role'
       ['PENDING', 'CONFIRMED'], ['CONFIRMED', 'PREPARATION'],
       ['PREPARATION', 'IN_PROGRESS'], ['IN_PROGRESS', 'COMPLETED'],
     ]) {
+      if (target === 'IN_PROGRESS' || target === 'COMPLETED') {
+        records[0].eventDate = new Date(Date.now() + 86400000);
+        assert.equal((await change(booking._id, manager, { status: target })).status, 409);
+        assert.equal(records[0].bookingStatus, prior);
+        records[0].eventDate = new Date(Date.now() - 1000);
+      }
       const response = await change(booking._id, manager, { status: target });
       assert.equal(response.status, 200);
       assert.deepEqual(update.mock.calls.at(-1).arguments[0], {
         _id: booking._id, managerId: manager.user.id, bookingStatus: prior, moderationHeld: { $ne: true },
+        ...(['IN_PROGRESS', 'COMPLETED'].includes(target) && { eventDate: { $lte: records[0].statusHistory.at(-1).updatedAt } }),
       });
       const { data: updated } = await response.json();
       assert.equal(updated.bookingStatus, target);
@@ -434,7 +443,7 @@ test('bookings validate the event, freeze package data, and scope reads by role'
     checkoutTest.mock.method(Payment, 'create', async (fields) => {
       const payment = new Payment(fields);
       await payment.validate();
-      attempts.push(payment.toObject());
+      attempts.push({ ...payment.toObject(), createdAt: new Date() });
     });
     const paymentWrite = checkoutTest.mock.method(Payment, 'updateOne', async (filter, changes) => {
       const attempt = attempts.find(row => matches(row, filter));
@@ -508,7 +517,8 @@ test('bookings validate the event, freeze package data, and scope reads by role'
     const expectResult = async (callback, page, fields) => {
       const browserReturn = await notify(callback, fields);
       assert.equal(browserReturn.status, 303);
-      assert.equal(browserReturn.headers.get('location'), `${origin}/payments/${page}`);
+      const suffix = page === 'success' ? `?paymentId=${attempts[0]._id}` : '';
+      assert.equal(browserReturn.headers.get('location'), `${origin}/payments/${page}${suffix}`);
     };
     await expectResult('success', 'pending');
     await expectResult('fail', 'pending', { val_id: 'fixture-validation' });
@@ -520,6 +530,8 @@ test('bookings validate the event, freeze package data, and scope reads by role'
 
     gatewayOnline = false;
     records[1].bookingStatus = 'COMPLETED';
+    assert.equal((await request('POST', `/${second._id}/payments`, otherCustomer)).status, 409);
+    records[1].eventDate = new Date(Date.now() - 1000);
     assert.equal((await request('POST', `/${second._id}/payments`, otherCustomer)).status, 502);
     assert.equal((await request('POST', `/${second._id}/payments`, otherCustomer)).status, 409);
     assert.equal(calls.length, 2);
@@ -658,6 +670,21 @@ test('bookings validate the event, freeze package data, and scope reads by role'
     assert.equal((await refund(admin, input)).status, 200);
     assert.equal((await refund(admin, { ...input, refundReference: 'another-refund' })).status, 409);
     assert.equal(refundCalls.length, 5);
+    await checkoutTest.test('an abandoned initialization can be retried without replacing a saved checkout', async () => {
+      const retry = `/${second._id}/payments`;
+      gatewayOnline = false;
+      assert.equal((await request('POST', retry, otherCustomer)).status, 502);
+      const abandoned = attempts.at(-1);
+      assert.equal((await request('POST', retry, otherCustomer)).status, 409);
+      abandoned.createdAt = new Date(Date.now() - 61000);
+      gatewayOnline = true;
+      assert.equal((await request('POST', retry, otherCustomer)).status, 200);
+      assert.equal(abandoned.status, 'FAILED');
+      const saved = attempts.at(-1);
+      saved.createdAt = abandoned.createdAt;
+      assert.equal((await request('POST', retry, otherCustomer)).status, 200);
+      assert.equal(attempts.at(-1), saved);
+    });
     records[0].paymentStatus = 'PAID'; // Preserve the paid fixture for the separate review test.
   });
   await t.test('payment history scopes lists, details, and outstanding balances by role', async (historyTest) => {
@@ -681,6 +708,7 @@ test('bookings validate the event, freeze package data, and scope reads by role'
         return { exec: async () => [{ amount: scope.managerId === otherManager.user.id ? 0 : 1000000 }] };
       }
       assert.ok(projection.$project.transactionId);
+      assert.ok(projection.$project.verified.$and);
       for (const key of ['sessionKey', 'checkoutUrl', 'validationId']) assert.equal(projection.$project[key], undefined);
       return { exec: async () => filter.$match._id ? rows : [{ rows, totals: [{ count: rows.length }] }] };
     });
