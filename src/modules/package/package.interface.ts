@@ -33,6 +33,7 @@ export type PackageSearch = {
 export type ManagedPackageQuery = PackageSearch & { isVisible?: boolean; managerId?: string };
 
 export type PackageListQuery = PackageSearch & {
+  guestCount?: number;
   minPrice?: number;
   maxPrice?: number;
   isFeatured?: boolean;

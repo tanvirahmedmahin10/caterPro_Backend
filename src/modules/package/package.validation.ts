@@ -129,6 +129,8 @@ export function packageList({ query }: Pick<Request, 'query'>): PackageListQuery
   if (!filters || (isFeatured !== undefined && isFeatured !== 'true' && isFeatured !== 'false')) return null;
   if (sort !== undefined && sort !== 'priceAsc' && sort !== 'priceDesc' && sort !== 'newest') return null;
 
+  const guestCount = query.guestCount === undefined ? undefined : parseQueryInteger(query.guestCount);
+  if (guestCount === null || guestCount === 0) return null;
   const minPrice = query.minPrice === undefined ? undefined : parseQueryInteger(query.minPrice);
   const maxPrice = query.maxPrice === undefined ? undefined : parseQueryInteger(query.maxPrice);
   if (minPrice === null || maxPrice === null) return null;
@@ -140,7 +142,7 @@ export function packageList({ query }: Pick<Request, 'query'>): PackageListQuery
   if (!Number.isSafeInteger((page - 1) * limit)) return null;
 
   return {
-    ...filters, minPrice, maxPrice, sort, page, limit,
+    ...filters, guestCount, minPrice, maxPrice, sort, page, limit,
     isFeatured: isFeatured === undefined ? undefined : isFeatured === 'true',
   };
 }

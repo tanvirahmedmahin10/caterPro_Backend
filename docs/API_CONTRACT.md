@@ -20,7 +20,7 @@ Business prefix /api/v1. All paths below are relative except Better Auth. Public
 | POST /categories | Implemented. A only. Requires `name`, `description`, and an HTTP(S) `image` URL. `isActive` defaults to true |
 | PATCH /categories/:id | Implemented. A only. Accepts a nonempty subset of `name`, `description`, `image`, and `isActive` |
 | DELETE /categories/:id | Implemented. A only. Deletes an unreferenced category. Returns 409 when a package uses the category |
-| GET /packages | Implemented. Public packages must be visible and available, with an active category and active manager. Supports name search, category and price filters, price ordering, and pagination |
+| GET /packages | Implemented. Public packages must be visible and available, with an active category and active manager. Supports name search, category and price filters, optional positive integer `guestCount` (package minimum at or below this count), price ordering, and pagination |
 | GET /packages/:id | Implemented. Applies the same public eligibility rules |
 | GET /management/packages, GET /management/packages/:id | Implemented. M retrieves own packages, A all. Includes hidden and unavailable packages |
 | POST /packages | Implemented. M only. Assigns `managerId` from the verified session and validates the active category and embedded menu |
@@ -47,7 +47,7 @@ The assistant uses the same catalog eligibility rules as `GET /packages`. It mat
 
 Public package and category pagination default to page 1 and limit 12, with maximum limit 100. Reject invalid IDs, dates, ranges, sort keys and unexpected body fields.
 
-GET /packages accepts optional `search` (case-insensitive substring of the package name), `categoryId`, inclusive `minPrice` and `maxPrice` (nonnegative integers in the same minor units as `pricePerPerson`), `isFeatured` (`true` or `false`), and `sort=priceAsc`, `sort=priceDesc`, or `sort=newest`. Pagination uses `page` and `limit`. The default order is `_id` ascending. The homepage uses `isFeatured=true&sort=newest&limit=6` to show only public packages featured by an admin. The newest sort uses descending ObjectId order, which includes directly imported packages without timestamps. Equal prices are ordered by `_id` ascending. The response keeps the package array in `data` and reports `meta.page`, `meta.limit`, `meta.total`, and `meta.totalPages`. The total counts public packages matching all filters before pagination.
+GET /packages accepts optional `search` (case-insensitive substring of the package name), `categoryId`, `guestCount` (positive integer, filters on `minimumGuestCount <= guestCount`), inclusive `minPrice` and `maxPrice` (nonnegative integers in the same minor units as `pricePerPerson`), `isFeatured` (`true` or `false`), and `sort=priceAsc`, `sort=priceDesc`, or `sort=newest`. Pagination uses `page` and `limit`. The default order is `_id` ascending. The homepage uses `isFeatured=true&sort=newest&limit=6` to show only public packages featured by an admin. The newest sort uses descending ObjectId order, which includes directly imported packages without timestamps. Equal prices are ordered by `_id` ascending. The response keeps the package array in `data` and reports `meta.page`, `meta.limit`, `meta.total`, and `meta.totalPages`. The total counts public packages matching all filters before pagination.
 
 ### Google sign-in
 

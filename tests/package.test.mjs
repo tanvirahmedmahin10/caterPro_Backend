@@ -146,14 +146,14 @@ test('package requests validate embedded data and enforce roles and ownership', 
   assert.deepEqual(queryMethods.sort.mock.calls.at(-1).arguments, [{ _id: 1 }]);
 
   const query = new URLSearchParams({
-    search: ' Buffet (A)+ ', categoryId, minPrice: '0', maxPrice: '500', sort: 'priceDesc', page: '2', limit: '3',
+    search: ' Buffet (A)+ ', categoryId, guestCount: '100', minPrice: '0', maxPrice: '500', sort: 'priceDesc', page: '2', limit: '3',
   });
   const searched = await request('GET', `/packages?${query}`);
   assert.equal(searched.status, 200);
   assert.deepEqual((await searched.json()).meta, { page: 2, limit: 3, total: 1, totalPages: 1 });
   assert.deepEqual(distinct.mock.calls.at(-1).arguments, ['_id', { _id: categoryId, isActive: true }]);
   assert.deepEqual(find.mock.calls.at(-1).arguments, [{
-    ...publicBase, name: { $regex: 'Buffet \\(A\\)\\+', $options: 'i' }, pricePerPerson: { $gte: 0, $lte: 500 },
+    ...publicBase, minimumGuestCount: { $lte: 100 }, name: { $regex: 'Buffet \\(A\\)\\+', $options: 'i' }, pricePerPerson: { $gte: 0, $lte: 500 },
   }]);
   assert.deepEqual(count.mock.calls.at(-1).arguments, find.mock.calls.at(-1).arguments);
   assert.deepEqual(queryMethods.sort.mock.calls.at(-1).arguments, [{ pricePerPerson: -1, _id: 1 }]);
@@ -177,6 +177,7 @@ test('package requests validate embedded data and enforce roles and ownership', 
 
   const publicFindCalls = find.mock.callCount();
   for (const invalid of [
+    'guestCount=0', 'guestCount=-1', 'guestCount=1.5', 'guestCount=1&guestCount=2', 'guestCount=9007199254740992',
     'search=a&search=b', `search=${'a'.repeat(101)}`, 'categoryId=invalid', 'minPrice=-1', 'maxPrice=1.5',
     'minPrice=500&maxPrice=100', 'sort=cheap', 'page=0', 'limit=0', 'limit=101', 'page=9007199254740991&limit=12',
   ]) {
