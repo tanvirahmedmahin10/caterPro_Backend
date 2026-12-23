@@ -1,14 +1,7 @@
 import type { Server } from 'node:http';
 import mongoose from 'mongoose';
-import { mongodbAdapter } from 'better-auth/adapters/mongodb';
-import createApp from './app.js';
-import { createAuth } from './modules/auth/auth.config.js';
-import { Booking } from './modules/booking/booking.model.js';
-import { Category } from './modules/category/category.model.js';
-import { Payment } from './modules/payment/payment.model.js';
-import { Review } from './modules/review/review.model.js';
+import { initializeApp } from './app.js';
 import env from './config/env.js';
-import connectDB from './config/db.js';
 
 let server: Server | undefined;
 let stopping = false;
@@ -36,17 +29,8 @@ process.on('SIGTERM', shutdown);
 
 const startServer = async (): Promise<void> => {
   try {
-    await connectDB();
+    const app = await initializeApp();
     if (stopping) return;
-    const db = mongoose.connection.db;
-    if (!db) throw new Error('MongoDB database unavailable');
-    const topology = await db.command({ hello: 1 });
-    await Promise.all([Category.init(), Booking.init(), Payment.init(), Review.init()]);
-    if (stopping) return;
-    const client = topology.setName || topology.msg === 'isdbgrid'
-      ? mongoose.connection.getClient()
-      : undefined;
-    const app = createApp(createAuth(mongodbAdapter(db, { client })));
     server = app.listen(env.PORT, (error) => {
       if (error) {
         console.error('Could not listen on the configured port');

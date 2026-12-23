@@ -18,7 +18,7 @@ const settings = {
 };
 Object.assign(process.env, settings);
 const { parseEnv } = await import('../src/config/env.ts');
-const { default: createApp } = await import('../src/app.ts');
+const { default: vercelApp, createApp } = await import('../src/app.ts');
 const app = createApp();
 
 const harness = express();
@@ -73,6 +73,25 @@ test('root and unknown routes use stable JSON envelopes', async () => {
   const response = await request('/api/v1/unknown');
   assert.equal(response.status, 404);
   assert.deepEqual(await response.json(), { success: false, message: 'Route not found' });
+});
+
+test('the Vercel Express entry returns 503 and retries after database initialization fails', async (t) => {
+  const connect = t.mock.method(mongoose, 'connect', async () => {
+    throw new Error('private connection details');
+  });
+  t.mock.method(mongoose, 'disconnect', async () => {});
+  const entryServer = vercelApp.listen(0, '127.0.0.1');
+  await once(entryServer, 'listening');
+  t.after(() => entryServer.close());
+  const origin = `http://127.0.0.1:${entryServer.address().port}`;
+
+  for (const path of ['/api/v1/health', '/api/v1/packages']) {
+    const response = await fetch(origin + path, { signal: AbortSignal.timeout(3000) });
+    assert.equal(response.status, 503);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await response.json(), { success: false, message: 'Service unavailable' });
+  }
+  assert.equal(connect.mock.callCount(), 2);
 });
 
 test('readiness fails closed when disconnected and returns safe headers', async () => {

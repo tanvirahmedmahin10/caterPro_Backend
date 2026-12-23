@@ -18,7 +18,7 @@ test('bookings validate the event, freeze package data, and scope reads by role'
     SSLCOMMERZ_IPN_URL: `${base}/api/v1/payments/sslcommerz/ipn`,
   });
 
-  const { default: createApp } = await import('../src/app.ts');
+  const { createApp } = await import('../src/app.ts');
   const { createAuth } = await import('../src/modules/auth/auth.config.ts');
   const { Booking } = await import('../src/modules/booking/booking.model.ts');
   const { Payment } = await import('../src/modules/payment/payment.model.ts');

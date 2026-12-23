@@ -17,7 +17,7 @@ test('chat scopes private lookups and recommends published packages from saved c
     GOOGLE_GEMINI_BASE_URL: base, GEMINI_API_KEY: 'fixture-key', GEMINI_AI_MODEL: 'fixture-model',
   });
 
-  const { default: createApp } = await import('../src/app.ts');
+  const { createApp } = await import('../src/app.ts');
   const { createAuth } = await import('../src/modules/auth/auth.config.ts');
   const { Booking } = await import('../src/modules/booking/booking.model.ts');
   const { Category } = await import('../src/modules/category/category.model.ts');

@@ -21,7 +21,7 @@ test('public signup, role guards, and admin role changes enforce authorization',
     GOOGLE_CLIENT_ID: 'test-client-id.apps.googleusercontent.com',
     GOOGLE_CLIENT_KEY: 'test-client-secret',
   });
-  const { default: createApp } = await import('../src/app.ts');
+  const { createApp } = await import('../src/app.ts');
   const { createAuth } = await import('../src/modules/auth/auth.config.ts');
   const data = { user: [], account: [], session: [], verification: [], jwks: [] };
   const auth = createAuth(memoryAdapter(data));

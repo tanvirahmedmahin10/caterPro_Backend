@@ -28,7 +28,7 @@ test('package requests validate embedded data and enforce roles and ownership', 
     BETTER_AUTH_URL: base, BETTER_AUTH_SECRET: randomBytes(32).toString('hex'),
   });
 
-  const { default: createApp } = await import('../src/app.ts');
+  const { createApp } = await import('../src/app.ts');
   const { createAuth } = await import('../src/modules/auth/auth.config.ts');
   const { Category } = await import('../src/modules/category/category.model.ts');
   const { Package } = await import('../src/modules/package/package.model.ts');

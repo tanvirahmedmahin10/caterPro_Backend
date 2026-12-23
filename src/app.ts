@@ -1,15 +1,22 @@
 import express from 'express';
 import cors from 'cors';
+import mongoose from 'mongoose';
+import { mongodbAdapter } from 'better-auth/adapters/mongodb';
 import env from './config/env.js';
+import connectDB from './config/db.js';
 import createRoutes from './routes/index.js';
-import type { createAuth } from './modules/auth/auth.config.js';
+import { createAuth } from './modules/auth/auth.config.js';
 import { createAuthHandler } from './modules/auth/auth.route.js';
+import { Booking } from './modules/booking/booking.model.js';
+import { Category } from './modules/category/category.model.js';
+import { Payment } from './modules/payment/payment.model.js';
+import { Review } from './modules/review/review.model.js';
 import globalErrorHandler from './middlewares/globalErrorHandler.js';
 import AppError from './errors/AppError.js';
 import sendResponse from './utils/sendResponse.js';
 import { createSslcommerzReturnRoutes } from './modules/payment/payment.route.js';
 
-export default function createApp(auth?: ReturnType<typeof createAuth>) {
+export function createApp(auth?: ReturnType<typeof createAuth>) {
   const app = express();
   app.disable('x-powered-by');
   app.use((_req, res, next) => {
@@ -43,3 +50,51 @@ export default function createApp(auth?: ReturnType<typeof createAuth>) {
   app.use(globalErrorHandler);
   return app;
 }
+
+async function connectApp() {
+  await connectDB();
+  const db = mongoose.connection.db;
+  if (!db) throw new Error('MongoDB database unavailable');
+
+  const topology = await db.command({ hello: 1 }, { timeoutMS: 5000 });
+  await Promise.all([Category.init(), Booking.init(), Payment.init(), Review.init()]);
+  const client = topology.setName || topology.msg === 'isdbgrid'
+    ? mongoose.connection.getClient()
+    : undefined;
+  return createApp(createAuth(mongodbAdapter(db, { client })));
+}
+
+let appPromise: ReturnType<typeof connectApp> | undefined;
+
+export function initializeApp() {
+  appPromise ??= connectApp().catch(async (error: unknown) => {
+    console.error('Backend initialization failed:', error instanceof Error ? error.name : 'Unknown error');
+    try {
+      await mongoose.disconnect();
+    } catch {
+      console.error('Could not close the failed database connection');
+    } finally {
+      appPromise = undefined;
+    }
+    throw error;
+  });
+  return appPromise;
+}
+
+// Vercel invokes this Express instance directly. The standalone server owns its listener.
+const app = express();
+app.disable('x-powered-by');
+app.use(async (req, res, next) => {
+  let readyApp: Awaited<ReturnType<typeof initializeApp>>;
+  try {
+    readyApp = await initializeApp();
+  } catch {
+    res.set('Cache-Control', 'no-store');
+    next(new AppError(503, 'Service unavailable'));
+    return;
+  }
+  readyApp(req, res, next);
+});
+app.use(globalErrorHandler);
+
+export default app;

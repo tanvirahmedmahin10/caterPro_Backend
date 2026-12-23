@@ -12,6 +12,10 @@ Use Node.js 24 and npm. Run npm ci in this directory. For a new setup copy .env.
 
 GET /api/v1/health checks MongoDB readiness (200 or 503). SIGINT and SIGTERM drain HTTP requests and disconnect MongoDB with a ten-second shutdown limit.
 
+## Vercel
+
+Deploy the backend project with the Express preset and the backend directory as the root. Vercel invokes the default Express app export in `src/app.ts`. The standalone `src/server.ts` entry point runs the local listener. After deployment, open `/api/v1/health` on the backend URL. A `503` response means the runtime started but the database or index initialization did not complete. Check the backend runtime logs and database access settings.
+
 ## Email and password authentication
 
 Set BETTER_AUTH_URL to the backend origin and CLIENT_ORIGIN to the frontend origin. Use the same hostname for both in local development, such as localhost on ports 8000 and 3000. Generate a private BETTER_AUTH_SECRET in .env with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`. Production needs an HTTPS backend origin. Plan on deploying both apps on the same site so browser session cookies work.
