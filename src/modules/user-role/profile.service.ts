@@ -3,15 +3,13 @@ import AppError from '../../errors/AppError.js';
 import type { createAuth, UserRole } from '../auth/auth.config.js';
 import { businessProfileFields, type ProfileChanges } from './profile.validation.js';
 
-type ProfileRole = Extract<UserRole, 'CUSTOMER' | 'MANAGER'>;
-
 type ProfileRecord = Omit<ProfileChanges, 'image'> & {
   name: string;
   email: string;
   image?: string | null;
 };
 
-export function profileDetails(user: ProfileRecord, role: ProfileRole) {
+export function profileDetails(user: ProfileRecord, role: UserRole) {
   const personal = {
     name: user.name,
     email: user.email,
@@ -32,7 +30,7 @@ export function profileDetails(user: ProfileRecord, role: ProfileRole) {
 
 export function createProfileService(auth: ReturnType<typeof createAuth>) {
   return {
-    async update(id: string, role: ProfileRole, changes: ProfileChanges) {
+    async update(id: string, role: UserRole, changes: ProfileChanges) {
       if (role !== 'MANAGER' && businessProfileFields.some((field) => field in changes)) {
         throw new AppError(403, 'Only managers can update business information.');
       }

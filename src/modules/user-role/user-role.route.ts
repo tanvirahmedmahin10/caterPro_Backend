@@ -15,7 +15,7 @@ export function createUserRoleRoutes(auth: ReturnType<typeof createAuth>) {
     next();
   });
   const verifyUser = requireUser(auth);
-  const profileGuards = [verifyUser, requireRole('CUSTOMER', 'MANAGER')];
+  const profileGuards = [verifyUser, requireRole('CUSTOMER', 'MANAGER', 'ADMIN')];
   router.get('/me', ...profileGuards, getProfile);
   router.patch('/me', ...profileGuards, validateRequest(profileUpdate), updateProfile(createProfileService(auth)));
 

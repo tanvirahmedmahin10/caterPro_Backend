@@ -9,7 +9,7 @@ Business prefix /api/v1. All paths below are relative except Better Auth. Public
 | GET/POST /api/auth/* (absolute) | Better Auth native contracts for password and Google sign-up/login, callback, session, logout, token and public JWKS. Session required for token. Disallow privileged profile fields on every auth path |
 | GET /auth/me | Implemented. Requires a Better Auth bearer token and its matching session cookie. Returns id, name, email and current role. Invalid credentials return 401 and deactivated accounts return 403 |
 | GET /auth/access/customer, GET /auth/access/manager, GET /auth/access/admin | Implemented. Use the same credentials as /auth/me. Returns 204 for an active account with the matching role, 403 for a different role or deactivated account, and 401 for invalid credentials |
-| GET, PATCH /users/me | Implemented. Active C/M only, self profile. Email is read-only. Managers can also edit public business fields |
+| GET, PATCH /users/me | Active customers, managers and admins can view and edit their own profile. Email and role are read-only. Only managers can edit public business fields |
 | GET /users | Implemented. A only. Lists accounts with profile details, paginated by email. Optional `role` filters by role and `search` matches name or email |
 | PATCH /users/role | Implemented. A only. Updates an existing account by exact email to CUSTOMER, MANAGER, or ADMIN. Admins cannot change their own role |
 | POST /users/managers | Implemented. A only. Creates an active manager with name, email, phone number and initial password |

@@ -37,7 +37,7 @@ Under the existing root-level app/ directory use route groups for layouts only. 
 | /dashboard | Resolve session and redirect by role |
 | /dashboard/customer | packages, bookings, bookings/[id], profile |
 | /dashboard/manager | packages, bookings, events, payments, profile |
-| /dashboard/admin | managers, customers, packages, categories, bookings, transactions |
+| /dashboard/admin | managers, customers, packages, categories, bookings, transactions, profile |
 | shared | /unauthorized, not-found.tsx, loading.tsx and error.tsx boundaries |
 
 Place booking form on package detail, history and review in customer bookings, transaction details and manager edits in contextual panels, assistant in customer discovery. Use Contact for partner inquiries pending approval.

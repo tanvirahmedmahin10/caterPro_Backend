@@ -206,7 +206,26 @@ test('public signup, role guards, and admin role changes enforce authorization',
     });
 
     assert.equal((await userProfile({})).status, 401);
-    assert.equal((await userProfile({ cookie, authorization })).status, 403);
+    const adminAuth = { cookie, authorization };
+    const adminProfile = await userProfile(adminAuth);
+    assert.equal(adminProfile.status, 200);
+    assert.equal((await adminProfile.json()).data.email, credentials.email);
+    const adminChanges = {
+      name: 'Updated Admin', phoneNumber: '01700123458', image: 'https://example.test/admin.jpg',
+    };
+    const savedAdmin = await userProfile(adminAuth, adminChanges);
+    assert.equal(savedAdmin.status, 200);
+    const expectedAdmin = { ...adminChanges, email: credentials.email };
+    assert.deepEqual((await savedAdmin.json()).data, expectedAdmin);
+    assert.equal((await userProfile(adminAuth, { businessName: 'Invalid business' })).status, 403);
+    for (const changes of [
+      { id: manager.id, name: 'Overwrite manager' }, { role: 'MANAGER' },
+      { email: 'other@example.test' }, { active: false }, { phoneNumber: 'invalid' },
+    ]) {
+      assert.equal((await userProfile(adminAuth, changes)).status, 400);
+    }
+    assert.deepEqual((await (await userProfile(adminAuth)).json()).data, expectedAdmin);
+    assert.equal((await access('admin', adminAuth)).status, 204);
     assert.equal((await userProfile(customerAuth, { businessName: 'Invalid business' })).status, 403);
     for (const body of [
       { id: manager.id, name: 'Overwrite manager' }, { email: 'new@example.test' },
