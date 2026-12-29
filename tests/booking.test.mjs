@@ -282,7 +282,8 @@ test('bookings validate the event, freeze package data, and scope reads by role'
       ['PENDING', 'CONFIRMED'], ['CONFIRMED', 'PREPARATION'],
       ['PREPARATION', 'IN_PROGRESS'], ['IN_PROGRESS', 'COMPLETED'],
     ]) {
-      if (target === 'IN_PROGRESS' || target === 'COMPLETED') {
+      if (target === 'IN_PROGRESS') records[0].eventDate = new Date(Date.now() + 86400000);
+      if (target === 'COMPLETED') {
         records[0].eventDate = new Date(Date.now() + 86400000);
         assert.equal((await change(booking._id, manager, { status: target })).status, 409);
         assert.equal(records[0].bookingStatus, prior);
@@ -292,7 +293,7 @@ test('bookings validate the event, freeze package data, and scope reads by role'
       assert.equal(response.status, 200);
       assert.deepEqual(update.mock.calls.at(-1).arguments[0], {
         _id: booking._id, managerId: manager.user.id, bookingStatus: prior, moderationHeld: { $ne: true },
-        ...(['IN_PROGRESS', 'COMPLETED'].includes(target) && { eventDate: { $lte: records[0].statusHistory.at(-1).updatedAt } }),
+        ...(target === 'COMPLETED' && { eventDate: { $lte: records[0].statusHistory.at(-1).updatedAt } }),
       });
       const { data: updated } = await response.json();
       assert.equal(updated.bookingStatus, target);
