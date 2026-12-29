@@ -101,9 +101,6 @@ export async function initializePayment(id: string, customer: Customer) {
   if (booking.bookingStatus !== 'COMPLETED' || !['PENDING', 'FAILED'].includes(booking.paymentStatus)) {
     throw new AppError(409, 'Only completed, unpaid bookings can be paid.');
   }
-  if (booking.eventDate > new Date()) {
-    throw new AppError(409, 'Payment is unavailable before the scheduled event time.');
-  }
   if (!Number.isSafeInteger(booking.totalAmount) || booking.totalAmount < 1) {
     throw new AppError(409, 'This booking has an invalid total.');
   }

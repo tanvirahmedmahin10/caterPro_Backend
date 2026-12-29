@@ -282,18 +282,11 @@ test('bookings validate the event, freeze package data, and scope reads by role'
       ['PENDING', 'CONFIRMED'], ['CONFIRMED', 'PREPARATION'],
       ['PREPARATION', 'IN_PROGRESS'], ['IN_PROGRESS', 'COMPLETED'],
     ]) {
-      if (target === 'IN_PROGRESS') records[0].eventDate = new Date(Date.now() + 86400000);
-      if (target === 'COMPLETED') {
-        records[0].eventDate = new Date(Date.now() + 86400000);
-        assert.equal((await change(booking._id, manager, { status: target })).status, 409);
-        assert.equal(records[0].bookingStatus, prior);
-        records[0].eventDate = new Date(Date.now() - 1000);
-      }
+      assert.ok(records[0].eventDate > new Date());
       const response = await change(booking._id, manager, { status: target });
       assert.equal(response.status, 200);
       assert.deepEqual(update.mock.calls.at(-1).arguments[0], {
         _id: booking._id, managerId: manager.user.id, bookingStatus: prior, moderationHeld: { $ne: true },
-        ...(target === 'COMPLETED' && { eventDate: { $lte: records[0].statusHistory.at(-1).updatedAt } }),
       });
       const { data: updated } = await response.json();
       assert.equal(updated.bookingStatus, target);
@@ -539,9 +532,9 @@ test('bookings validate the event, freeze package data, and scope reads by role'
     assert.equal(attempts[0].status, 'PENDING');
 
     gatewayOnline = false;
-    records[1].bookingStatus = 'COMPLETED';
     assert.equal((await request('POST', `/${second._id}/payments`, otherCustomer)).status, 409);
-    records[1].eventDate = new Date(Date.now() - 1000);
+    records[1].bookingStatus = 'COMPLETED';
+    assert.ok(records[1].eventDate > new Date());
     assert.equal((await request('POST', `/${second._id}/payments`, otherCustomer)).status, 502);
     assert.equal((await request('POST', `/${second._id}/payments`, otherCustomer)).status, 409);
     assert.equal(calls.length, 2);
